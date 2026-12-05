@@ -1,8 +1,8 @@
 # Speed Telly Mod
 
-hold a key for speed tellies and 4b flats on fabric 1.21.11. made by DanielAtias
+hey its DanielAtias. i made this telly bridge mod for fabric 1.21.11 so u can do speed tellies and 4b flats by holding one key.
 
-hey its daniel. by default u hold **B** to start with a 4b flat and go into speeds. if u wanna do more flats just hold **N** while bridging. **Right Shift** opens the settings so u can set it up how u like.
+by default u hold **B** to start with a 4b flat and go into speeds. if u wanna do more flats just hold **N** while bridging. **Right Shift** opens the settings so u can set it up how u like.
 
 before u play, read the [warning](WARNING.md). if u wanna share the mod or make a fork, here's [how the credits and terms work](TERMS.md).
 
