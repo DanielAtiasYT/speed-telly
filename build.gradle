@@ -1,7 +1,7 @@
 plugins {
     id 'fabric-loom' version '1.14.10'
 }
-version = '1.5.4'
+version = '1.6.28'
 group = 'dev.sprintbridge'
 
 loom {
@@ -29,3 +29,6 @@ sourceSets {
 }
 tasks.named('compileCoreJava') { options.release = 8 }
 tasks.named('jar') { from sourceSets.core.output }
+tasks.named('processResources') {
+    from([rootProject.file('LICENSE'), rootProject.file('NOTICE')]) { into 'META-INF' }
+}

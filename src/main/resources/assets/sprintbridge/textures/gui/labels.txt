@@ -51,15 +51,9 @@
 0 920 548 60 Last speed: Gain / 6 blocks
 552 920 684 60 4BF opener · 1.10 s target · Burst
 0 984 816 60 4BF opener · 1.10 s target · One per tick
-820 984 536 60 5BF opener · 1.05 s target
-1360 984 536 60 5BF opener · 1.10 s target
-0 1048 432 60 Placement: Next tick
-436 1048 436 60 Placement: Standard
 876 1048 536 60 4BF opener · 1.00 s target
 1416 1048 224 60 Turn delay
 1644 1048 132 60 +0 ms
 1780 1048 160 60 +25 ms
 0 1112 160 60 +50 ms
 164 1112 160 60 +75 ms
-328 1112 284 60 Auto 5BF: On
-616 1112 292 60 Auto 5BF: Off

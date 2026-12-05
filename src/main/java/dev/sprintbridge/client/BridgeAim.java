@@ -13,6 +13,8 @@ import java.util.Set;
 
 /** Pitch-only targeting along the placement heading. The actual use still uses the vanilla crosshair. */
 record BridgeAim(BlockPos ledge, Direction outward, Vec3d back) {
+    // Three blocks of travel plus half of the last block, measured from the takeoff center.
+    static final double CLASSIC_FRONT_EDGE = 3.5;
     private static final double[] SIDE_HEIGHTS = {0.55, 0.85, 0.25, 0.96};
     private static final double[] TOP_DEPTHS = {0.5, 0.15, 0.85, 0.03, 0.97};
 

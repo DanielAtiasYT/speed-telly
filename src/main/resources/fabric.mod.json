@@ -1,8 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "sprintbridge",
-  "version": "1.5.4",
+  "version": "1.6.28",
   "name": "Speed Telly Mod",
+  "authors": ["DanielAtias"],
+  "contributors": ["GriGlow (playtester)", "aliaggah (security guardian)"],
+  "license": "GPL-3.0-only",
   "description": "Hold a key to run a timed sprint, jump and bridge sequence.",
   "environment": "client",
   "accessWidener": "sprintbridge.accesswidener",

@@ -7,6 +7,7 @@ public final class FlatLine {
     private final Arc arc;
     private final float fromPitch, toPitch, bias;
     private final long[] contactTimes;
+    private final long[] strokeTimes;
     private final float[] contactPitches;
     private final boolean gentleEntry;
 
@@ -51,6 +52,7 @@ public final class FlatLine {
         this.toPitch = toPitch;
         this.bias = bias;
         contactTimes = null;
+        strokeTimes = null;
         contactPitches = null;
         gentleEntry = false;
     }
@@ -60,9 +62,19 @@ public final class FlatLine {
     }
 
     public FlatLine(Arc arc, long[] times, float[] pitches, boolean gentleEntry) {
+        this(arc, times, times, pitches, gentleEntry);
+    }
+
+    /** Contacts retain their poll times; the camera interpolates on the ticks when they are delivered. */
+    public static FlatLine queuedOpening(Arc arc, long[] polls, long[] ticks, float[] pitches) {
+        return new FlatLine(arc, polls, ticks, pitches, false);
+    }
+
+    private FlatLine(Arc arc, long[] polls, long[] times, float[] pitches, boolean gentleEntry) {
         this.arc = arc;
         this.gentleEntry = gentleEntry;
-        contactTimes = times.clone();
+        contactTimes = polls.clone();
+        strokeTimes = polls == times ? contactTimes : times.clone();
         contactPitches = pitches.clone();
         start = times[0];
         duration = (int)(times[times.length - 1] - start);
@@ -75,8 +87,61 @@ public final class FlatLine {
 
     public boolean hasContactSchedule() { return contactTimes != null; }
 
+    public long firstContact() { return contactTimes[1]; }
+
+    public long lastSample(boolean queued) {
+        long end = start + duration;
+        return queued && contactTimes != null && strokeTimes == contactTimes
+                ? end + Math.floorMod(-end, (long)TurnPath.SAMPLES_PER_TICK) : end;
+    }
+
+    /** Join from the live camera to the first scheduled face on its actual delivery tick. */
+    public Entry entry(long from, float pitch, double rate, long nextPoll, boolean queued) {
+        long poll = contactTimes == null ? nextPoll : contactTimes[1];
+        long end = queued ? poll + Math.floorMod(-poll, (long)TurnPath.SAMPLES_PER_TICK) : poll;
+        if (end <= from) return null;
+        float at = pitch(queued && contactTimes != null ? queuedSample(end, poll) : poll);
+        long after = queued && contactTimes != null ? queuedSample(end + 4, Long.MAX_VALUE) : poll + 4;
+        double span = end - from;
+        double rise = at - pitch;
+        if (rise <= 0) return null;
+        double in = Math.max(0, rate * span);
+        double out = Math.max(0, (pitch(after) - at) * span / 4);
+        double scale = Math.min(1, 3 * rise / Math.max(1e-9, Math.hypot(in, out)));
+        return new Entry(from, end, pitch, at, in * scale, out * scale);
+    }
+
+    public static final class Entry {
+        private final long start, end;
+        private final float from, to;
+        private final double in, out;
+
+        private Entry(long start, long end, float from, float to, double in, double out) {
+            this.start = start;
+            this.end = end;
+            this.from = from;
+            this.to = to;
+            this.in = in;
+            this.out = out;
+        }
+
+        public long end() { return end; }
+
+        public float pitch(long sample) {
+            double t = Math.max(0, Math.min(1, (sample - start) / (double)(end - start)));
+            double left = 1 - t;
+            return (float)(from + (to - from)*t*t*(3 - 2*t) + t*left*(left*in - t*out));
+        }
+    }
+
+    public boolean contactDue(int index, long sample) {
+        return contactTimes == null || index >= 0 && index + 1 < contactTimes.length
+                && sample >= contactTimes[index + 1];
+    }
+
     /** Map a frame to the original stroke. Queued contacts arrive together at the next tick. */
     public long queuedSample(long wallTime, long pressTime) {
+        if (strokeTimes != contactTimes) return wallTime;
         long previousWall = start, previousPose = start;
         final int step = TurnPath.SAMPLES_PER_TICK;
         for (int i = 1; i < contactTimes.length; ) {
@@ -109,9 +174,9 @@ public final class FlatLine {
         if (sample <= start) return fromPitch;
         if (sample >= start + duration) return toPitch;
         int i = 0;
-        while (sample > contactTimes[i + 1]) i++;
-        double span = contactTimes[i + 1] - contactTimes[i];
-        double t = (sample - contactTimes[i]) / span;
+        while (sample > strokeTimes[i + 1]) i++;
+        double span = strokeTimes[i + 1] - strokeTimes[i];
+        double t = (sample - strokeTimes[i]) / span;
         if (gentleEntry && i == 0) {
             // Leave the raised sight with zero velocity and acceleration. Join
             // the first contact with its original position, velocity and curvature.
@@ -125,9 +190,9 @@ public final class FlatLine {
 
     private double slope(int i) {
         if (i == 0) return 0;
-        double a = (double)(contactPitches[i] - contactPitches[i-1]) / (contactTimes[i] - contactTimes[i-1]);
-        if (i == contactTimes.length - 1) return a;
-        double b = (double)(contactPitches[i+1] - contactPitches[i]) / (contactTimes[i+1] - contactTimes[i]);
+        double a = (double)(contactPitches[i] - contactPitches[i-1]) / (strokeTimes[i] - strokeTimes[i-1]);
+        if (i == strokeTimes.length - 1) return a;
+        double b = (double)(contactPitches[i+1] - contactPitches[i]) / (strokeTimes[i+1] - strokeTimes[i]);
         return a*b <= 0 ? 0 : 2*a*b/(a+b);
     }
 

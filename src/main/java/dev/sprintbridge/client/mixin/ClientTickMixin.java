@@ -1,6 +1,7 @@
 package dev.sprintbridge.client.mixin;
 
 import dev.sprintbridge.client.SprintBridge;
+import dev.sprintbridge.client.CreditScreen;
 import net.minecraft.client.MinecraftClient;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,6 +13,7 @@ abstract class ClientTickMixin {
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void sprintbridge$advanceLook(CallbackInfo ci) {
+        CreditScreen.tick((MinecraftClient) (Object) this);
         SprintBridge.tickLook();
     }
 

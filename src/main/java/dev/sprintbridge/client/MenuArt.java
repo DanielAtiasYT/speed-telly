@@ -53,12 +53,4 @@ final class MenuArt {
                     right ? 64 : 0, bottom ? 64 : 0, r, r, 64, 64, 128, 128, color);
         }
     }
-
-    static void knob(DrawContext ctx, float center, int top, int color) {
-        var matrices = ctx.getMatrices();
-        matrices.pushMatrix();
-        matrices.translate(center - 5, top);
-        ctx.drawTexture(RenderPipelines.GUI_TEXTURED, CIRCLE, 0, 0, 0, 0, 10, 10, 128, 128, 128, 128, color);
-        matrices.popMatrix();
-    }
 }

@@ -70,7 +70,9 @@ final class FlatBridge {
             velocity = step.multiply(0.91);
         }
         Vec3d front = Vec3d.ofCenter(block(4)).add(aim.outward().getDoubleVector().multiply(0.5));
-        return position.subtract(front).dotProduct(aim.outward().getDoubleVector()) > -0.07;
+        // Let the feet approach the edge, keeping a strip of the footprint on the block.
+        double safeOverhang = player.getWidth() / 2.0 - .07;
+        return position.subtract(front).dotProduct(aim.outward().getDoubleVector()) > safeOverhang;
     }
 
 }

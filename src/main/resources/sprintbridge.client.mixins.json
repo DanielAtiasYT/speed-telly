@@ -7,7 +7,7 @@
     "ClientTickMixin",
     "ClientUseAccessor",
     "ControlsMenuMixin",
-    "DuelHudCounterMixin",
+    "CreditsKeyboardMixin",
     "FrameLimitMixin",
     "MouseButtonAccessor",
     "MouseMixin",

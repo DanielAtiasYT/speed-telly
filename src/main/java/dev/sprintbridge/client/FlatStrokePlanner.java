@@ -46,6 +46,7 @@ final class FlatStrokePlanner {
         Vec3d penultimateEdge = Vec3d.ofCenter(aim.flatFace(blocks - 1).anchor()).add(outward.multiply(0.5));
         int[] supportNeeded = new int[HORIZON+1];
         int landingTick = HORIZON;
+        boolean shortLanding = false;
         boolean grounded = player.isOnGround();
         for (int tick=1; tick<=HORIZON; tick++) {
             // S accelerates toward the row during the entire stroke.
@@ -62,6 +63,10 @@ final class FlatStrokePlanner {
             boolean supported = eye.subtract(penultimateEdge).dotProduct(outward) < player.getWidth() / 2;
             supportNeeded[tick] = supportNeeded[tick-1];
             if (move.y <= 0 && feet + move.y <= floor) {
+                if (tick <= landingTick && first == 0 && blocks == 4) {
+                    // On the inner part of block four the final face moves rapidly below the eye.
+                    shortLanding = eye.add(move).subtract(penultimateEdge).dotProduct(outward) < .96;
+                }
                 landingTick = Math.min(landingTick, tick);
                 // Vertical collision uses the footprint before this move. The predicted
                 // floor exists only if a matching row block has already been placed.
@@ -90,6 +95,35 @@ final class FlatStrokePlanner {
             }
         }
 
+        // On a bottom slab the flat is half a block higher than the launch surface.
+        // The older Classic stroke can hit its first face and run out of separate
+        // movement ticks for the rest. Fit all four into the shortened flight.
+        boolean shortClassic = classicOpening && partialOpening && OpeningLedge.bottomSlab(player.getEntityWorld(), aim.ledge());
+        FlatLine line = chooseStroke(arc, initial, faces, supportNeeded, landingTick, start, firstMove,
+                first, clicks, partialOpening, classicOpening, fastOpening || shortClassic);
+        if (line != null && first == 0 && blocks == 4 && SprintBridge.queueNextTickSelected()) {
+            line = delayOpening(line, arc, initial, faces, supportNeeded, landingTick, start, firstMove, clicks, fastOpening);
+            if (shortLanding) return smoothShortOpening(line, arc, initial, faces, start, firstMove, clicks);
+        }
+        return line;
+    }
+
+    private static FlatLine delayOpening(FlatLine original, FlatLine.Arc arc, float pitch, Window[][] faces,
+                                         int[] support, int landing, long start, long move, ClickCadence clicks, boolean fast) {
+        if (!original.hasContactSchedule()) return original;
+        int first = contactTick(original.firstContact(), move) + 1;
+        int last = first + 3;
+        // Four separate contacts must precede touchdown so the immediate jump
+        // still receives its forward sprint impulse.
+        if (last >= landing || support[last] >= 4) return original;
+        FlatLine later = spacedOpening(arc, pitch, faces, support, landing, start, move, clicks, fast, landing - 1, first);
+        return later == null ? original : later;
+    }
+
+    private static FlatLine chooseStroke(FlatLine.Arc arc, float initial, Window[][] faces, int[] supportNeeded,
+                                         int landingTick, long start, long firstMove, int first, ClickCadence clicks,
+                                         boolean partialOpening, boolean classicOpening, boolean fastOpening) {
+        int blocks = faces.length;
         if (blocks == 4 && !fastOpening && (first > 0 || !partialOpening && (classicOpening || SprintBridge.queueNextTickSelected()))) {
             FlatLine early = beforeRebound(arc, initial, faces, supportNeeded, landingTick, start, firstMove, first, clicks);
             if (early != null) return early;
@@ -115,6 +149,63 @@ final class FlatStrokePlanner {
         return fitStroke(arc, initial, faces, start, firstMove, first, clicks, 0, null);
     }
 
+    private static FlatLine smoothShortOpening(FlatLine original, FlatLine.Arc arc, float initial, Window[][] faces,
+                                               long start, long firstMove, ClickCadence clicks) {
+        long[] times = new long[5];
+        float[] pitches = new float[5];
+        Window[] windows = new Window[5];
+        int next = 1, previousTick = 0;
+        for (int slot = 0; slot < 32 && next <= 4; slot++) {
+            long at = clicks.contact(slot);
+            int tick = contactTick(at, firstMove);
+            if (tick > HORIZON) break;
+            if (tick <= previousTick || at <= start || !original.contactDue(next - 1, at)) continue;
+            Window face = faces[next - 1][tick];
+            float pitch = original.pitch(at);
+            if (face == null || face.margin(pitch) < 0) continue;
+            times[next] = at;
+            pitches[next] = pitch;
+            windows[next] = face;
+            previousTick = tick;
+            next++;
+        }
+        if (next <= 4) return original;
+
+        // Spread the descent across all four contacts. Near the inner edge the
+        // third and fourth faces can be almost directly below the player.
+        // Each intermediate angle must still hit its own face on its original tick.
+        long[] ticks = times.clone();
+        for (int i = 1; i <= 4; i++) ticks[i] += Math.floorMod(-ticks[i], (long)STEP);
+        times[0] = ticks[0] = openingStrokeStart(start, ticks[1]);
+        pitches[0] = initial;
+        // The camera starts from rest. Give the approach half the travel per
+        // sample of the following stroke, then carry one rate across the row.
+        double lead = .5 * (ticks[1] - ticks[0]);
+        float entry = initial + (float)(lead / (lead + ticks[4] - ticks[1])) * (pitches[4] - initial);
+        // Pick one descent rate through the interiors of all four face windows.
+        // Moving a single contact to its midpoint can otherwise slow the camera
+        // down on block two and abruptly accelerate it again on block three.
+        float low = initial, high = pitches[4];
+        for (int i = 1; i < 4; i++) {
+            float u = (float)(ticks[i] - ticks[1]) / (ticks[4] - ticks[1]);
+            Window face = windows[i];
+            float inset = .12f * (face.high - face.low);
+            low = Math.max(low, (face.low + inset - u * pitches[4]) / (1 - u));
+            high = Math.min(high, (face.high - inset - u * pitches[4]) / (1 - u));
+        }
+        if (low <= high) entry = Math.clamp(entry, low, high);
+        for (int i = 1; i < 4; i++) {
+            float fraction = (float)(ticks[i] - ticks[1]) / (ticks[4] - ticks[1]);
+            float desired = entry + fraction * (pitches[4] - entry);
+            Window face = windows[i];
+            float inset = (face.high - face.low) * (low <= high ? .12f : .18f);
+            pitches[i] = Math.clamp(desired, face.low + inset, face.high - inset);
+            if (i == 1) entry = pitches[1];
+        }
+        for (int i = 1; i <= 4; i++) if (pitches[i] <= pitches[i - 1]) return original;
+        return FlatLine.queuedOpening(arc, times, ticks, pitches);
+    }
+
     private static FlatLine beforeRebound(FlatLine.Arc arc, float pitch, Window[][] faces, int[] support, int landingTick,
                                           long start, long firstMove, int first, ClickCadence clicks) {
         int remaining = faces.length - first;
@@ -132,7 +223,12 @@ final class FlatStrokePlanner {
                     long at = clicks.contact(slot);
                     int tick = contactTick(at, firstMove);
                     if (tick > deadline) break;
-                    if (tick <= previousTick || at <= times[placed]) continue;
+                    if (tick < 0 || tick <= previousTick || at <= times[placed]
+                            || placed > 0 && !separateContacts(times[placed], at, firstMove)) continue;
+                    // A chained row starts at its confirmed first placement. With
+                    // render-time delivery, two closely spaced polls on opposite
+                    // sides of a boundary can be handled in the same game tick.
+                    if (first > 0 && !SprintBridge.queueNextTickSelected() && at - times[placed] < STEP) continue;
                     int index = first + placed;
                     Window window = faces[index][tick];
                     if (window == null || support[tick] > index) continue;
@@ -191,7 +287,7 @@ final class FlatStrokePlanner {
             for (int i = 0; i < 16 && placed < faces.length; i++) {
                 long at = clicks.contact(i) + shift;
                 int tick = (int)Math.ceil((at - firstMove) / (double)STEP);
-                if (tick < 1) continue;
+                if (tick < 1 || placed > 0 && !separateContacts(times[placed], at, firstMove)) continue;
                 if (tick > Math.min(HORIZON, landingTick + 1) || supportNeeded[tick] > placed) break;
                 Window face = faces[placed][tick];
                 if (face == null) continue;
@@ -227,21 +323,27 @@ final class FlatStrokePlanner {
     // spend its first three clicks near vertical, then hold still while the last face arrives.
     private static FlatLine spacedOpening(FlatLine.Arc arc, float initial, Window[][] faces, int[] supportNeeded,
                                           int landingTick, long start, long firstMove, ClickCadence clicks, boolean fast, int lastTick) {
+        return spacedOpening(arc, initial, faces, supportNeeded, landingTick, start, firstMove, clicks, fast, lastTick, -1);
+    }
+
+    private static FlatLine spacedOpening(FlatLine.Arc arc, float initial, Window[][] faces, int[] supportNeeded,
+                                          int landingTick, long start, long firstMove, ClickCadence clicks,
+                                          boolean fast, int lastTick, int requiredFirst) {
         int blocks = faces.length;
         int latestFirst = blocks == 5 ? landingTick - (fast ? 5 : 6) : landingTick - 1;
         lastTick = Math.min(HORIZON, lastTick);
-        boolean grouped = blocks == 4 && fast && SprintBridge.queueNextTickSelected();
-        if (grouped) {
-            // Start this queued variant one tick earlier. Keep the steepest final
-            // faces on separate delivery boundaries so the camera can travel between them.
-            latestFirst = Math.min(latestFirst, lastTick - 2);
-        }
+        latestFirst = Math.min(latestFirst, lastTick - (blocks - 1));
         FlatLine chosenLine = null;
         int chosenFirst = -1, chosenTick = -1;
         double chosenError = Double.POSITIVE_INFINITY;
-        for (int firstSlot = 23; firstSlot >= 0; firstSlot--) {
+        // Standard five-block openings poll three times per tick. Target the first
+        // poll of each movement so a late render cannot bunch two required uses
+        // onto the same client tick. The remaining button polls keep their cadence.
+        int stride = blocks == 5 && !SprintBridge.queueNextTickSelected() ? 3 : 1;
+        for (int firstSlot = 23 - 23 % stride; firstSlot >= 0; firstSlot -= stride) {
             long first = clicks.contact(firstSlot);
             int firstTick = contactTick(first, firstMove);
+            if (requiredFirst >= 0 && firstTick != requiredFirst) continue;
             if (chosenLine != null && firstTick < chosenTick) break;
             if (firstTick < 1 || firstTick > Math.max(1, latestFirst) || supportNeeded[firstTick] > 0) continue;
             Window firstFace = faces[0][firstTick];
@@ -250,10 +352,11 @@ final class FlatStrokePlanner {
             if (firstFace.margin(firstPitch) < .12) continue;
             FlatLine best = null;
             double bestError = Double.POSITIVE_INFINITY;
-            for (int lastSlot = firstSlot + blocks - 1; lastSlot < 24; lastSlot++) {
+            for (int lastSlot = firstSlot + (blocks - 1) * stride; lastSlot < 24; lastSlot += stride) {
                 long last = clicks.contact(lastSlot);
                 int tick = contactTick(last, firstMove);
                 if (tick > lastTick) break;
+                if (tick - firstTick < blocks - 1) continue;
                 Window lastFace = faces[blocks - 1][tick];
                 if (lastFace == null || supportNeeded[tick] >= blocks) continue;
                 // Near the lip the last face can be a fraction of a degree wide.
@@ -273,9 +376,11 @@ final class FlatStrokePlanner {
                 for (int index = 1; index < blocks - 1; index++) {
                     double closest = Double.POSITIVE_INFINITY;
                     int chosen = -1;
-                    for (int slot = prevSlot + 1; slot <= lastSlot - (blocks - 1 - index); slot++) {
+                    for (int slot = prevSlot + stride; slot <= lastSlot - (blocks - 1 - index) * stride; slot += stride) {
                         long at = clicks.contact(slot);
                         int t = contactTick(at, firstMove);
+                        if (!separateContacts(times[index], at, firstMove) || !separateContacts(at, last, firstMove)
+                                || tick - t < blocks - 1 - index) continue;
                         Window face = faces[index][t];
                         if (face == null || supportNeeded[t] > index) continue;
                         double u = (at-first)/(double)(last-first);
@@ -284,7 +389,6 @@ final class FlatStrokePlanner {
                         float p = Math.max(pitches[index]+.05f, Math.max(face.low + margin, Math.min(face.high-margin, target)));
                         if (p > face.high-margin || p >= lastPitch) continue;
                         double deviation = Math.abs(p - target) + 3*Math.abs(u - index/(double)(blocks-1));
-                        if (grouped && t == tick) deviation += 3 * (lastPitch - p);
                         if (deviation >= closest) continue;
                         closest = deviation;
                         chosen = slot;
@@ -294,9 +398,6 @@ final class FlatStrokePlanner {
                     if (chosen < 0) { error = Double.POSITIVE_INFINITY; break; }
                     prevSlot = chosen;
                     error += closest;
-                }
-                if (grouped && Double.isFinite(error)) {
-                    error += 6 * groupPitchTravel(times, pitches, faces, firstMove);
                 }
                 if (error < bestError) {
                     best = new FlatLine(arc, times, pitches, blocks == 4);
@@ -310,7 +411,6 @@ final class FlatStrokePlanner {
                     chosenTick = firstTick;
                     chosenLine = best;
                 }
-                if (!grouped) break;
             }
         }
         for (int i = 0; i < chosenFirst; i++) clicks.consume();
@@ -321,32 +421,9 @@ final class FlatStrokePlanner {
         return Math.max(available, firstContact - STEP * 9 / 4);
     }
 
-    private static double groupPitchTravel(long[] times, float[] pitches, Window[][] faces, long firstMove) {
-        double travel = 0;
-        for (int first = 1; first < times.length; ) {
-            int tick = contactTick(times[first], firstMove), end = first + 1;
-            while (end < times.length && contactTick(times[end], firstMove) == tick) end++;
-            if (end - first > 1) {
-                float low = pitches[first - 1], high = 90;
-                for (int i = first; i < end; i++) {
-                    Window w = faces[i - 1][tick];
-                    float margin = (w.high - w.low) * .12f;
-                    low = Math.max(low, w.low + margin);
-                    high = Math.min(high, w.high - margin);
-                }
-                float middle = (low + high) / 2;
-                for (int i = first; i < end; i++) {
-                    Window w = faces[i - 1][tick];
-                    float margin = (w.high - w.low) * .12f;
-                    pitches[i] = Math.max(pitches[i - 1], Math.clamp(middle, w.low + margin, w.high - margin));
-                    if (pitches[i] > w.high - margin) return Double.POSITIVE_INFINITY;
-                }
-                travel += pitches[end - 1] - pitches[first];
-            }
-            if (end < times.length && pitches[end - 1] > pitches[end]) return Double.POSITIVE_INFINITY;
-            first = end;
-        }
-        return travel;
+    private static boolean separateContacts(long previous, long next, long firstMove) {
+        if (contactTick(previous, firstMove) >= contactTick(next, firstMove)) return false;
+        return SprintBridge.queueNextTickSelected() || previous / STEP != next / STEP;
     }
 
     private static int contactTick(long sample, long firstMove) {
@@ -410,7 +487,7 @@ final class FlatStrokePlanner {
             if(tick<=previousTick) continue;
             if(tick>HORIZON) break;
             if (supportNeeded != null && supportNeeded[tick] > index) break;
-            if (supportNeeded != null && t / STEP == previousClientTick) continue;
+            if (!SprintBridge.queueNextTickSelected() && t / STEP == previousClientTick) continue;
             Window face=faces[index][tick];
             if(face==null) continue;
             double margin=face.margin(line.pitch(t));
