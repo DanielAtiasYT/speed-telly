@@ -1,0 +1,23 @@
+{
+  "key.sprintbridge.hold": "Speed Telly Mod (hold)",
+  "key.sprintbridge.unbraked": "Speed Telly Mod: Keep momentum (hold)",
+  "key.sprintbridge.flat": "Speed Telly Mod: 4B Flat modifier (tap or hold)",
+  "key.sprintbridge.turn_direction": "Speed Telly Mod: Toggle bridge turn direction",
+  "key.sprintbridge.speed_style": "Speed Telly Mod: Toggle normal speed shape",
+  "key.sprintbridge.more_momentum": "Speed Telly Mod: Increase normal speed momentum",
+  "key.sprintbridge.less_momentum": "Speed Telly Mod: Decrease normal speed momentum",
+  "key.sprintbridge.longer_forward_pause": "Speed Telly Mod: Increase turn delay",
+  "key.sprintbridge.shorter_forward_pause": "Speed Telly Mod: Decrease turn delay",
+  "sprintbridge.turn_delay.hint": "Maximum extra time facing forward before the placement turn. Tight jumps use a shorter delay.",
+  "key.sprintbridge.opener": "Speed Telly Mod: Cycle flat opener",
+  "key.sprintbridge.random_shape": "Speed Telly Mod: Toggle random normal speed shapes",
+  "sprintbridge.opener.current": "4BF opener · 1.10 s target · Burst",
+  "sprintbridge.opener.classic": "4BF opener · 1.10 s target · One per tick",
+  "sprintbridge.opener.five-fast": "5BF opener · 1.05 s target",
+  "sprintbridge.opener.five": "5BF opener · 1.10 s target",
+  "sprintbridge.opener.four-fast": "4BF opener · 1.00 s target",
+  "sprintbridge.auto_five.on": "Auto 5BF: On",
+  "sprintbridge.auto_five.off": "Auto 5BF: Off",
+  "sprintbridge.use.next_tick": "Placement: Next tick",
+  "sprintbridge.use.standard": "Placement: Standard"
+}

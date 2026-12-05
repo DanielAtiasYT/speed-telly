@@ -1,0 +1,9 @@
+* text=auto
+gradlew text eol=lf
+*.bat text eol=crlf
+verification/*.json -text
+*.sig binary
+*.cer binary
+*.jar binary
+*.ttf binary
+*.png binary

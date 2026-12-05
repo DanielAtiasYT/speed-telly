@@ -1,0 +1,31 @@
+plugins {
+    id 'fabric-loom' version '1.14.10'
+}
+version = '1.5.4'
+group = 'dev.sprintbridge'
+
+loom {
+    splitMinecraftJar()
+    accessWidenerPath = file('src/main/resources/sprintbridge.accesswidener')
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.11'
+    mappings 'net.fabricmc:yarn:1.21.11+build.6:v2'
+    modImplementation 'net.fabricmc:fabric-loader:0.18.6'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.3+1.21.11'
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+}
+
+sourceSets {
+    core
+    main {
+        compileClasspath += core.output
+        runtimeClasspath += core.output
+    }
+}
+tasks.named('compileCoreJava') { options.release = 8 }
+tasks.named('jar') { from sourceSets.core.output }
