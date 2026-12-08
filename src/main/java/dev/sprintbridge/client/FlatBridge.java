@@ -61,6 +61,42 @@ final class FlatBridge {
         return 21;
     }
 
+    // Choose a vanilla sprint diagonal during the early ascent of a chained flat.
+    // A small reduction here avoids releasing S close to touchdown, after most of
+    // the opportunity to recover that speed has passed.
+    int sprintStrafe(ClientPlayerEntity player, double target) {
+        if (!(target >= .465) || !player.isSprinting()) return 0;
+        int ticks = ticksToFloor(player, block(4).getY() + 1);
+        if (ticks < 8 || ticks > 11) return 0;
+        Vec3d along = aim.outward().getDoubleVector(), across = new Vec3d(-along.z, 0, along.x);
+        Vec3d position = player.getEntityPos().subtract(Vec3d.ofCenter(block(4)));
+        double carry = (1 - Math.pow(.91, ticks)) / .09;
+        Vec3d projected = position.add(player.getVelocity().multiply(carry));
+        double edge = projected.dotProduct(along) - .5;
+        double lane = projected.dotProduct(across);
+        double travel = 0;
+        for (int remaining = 1; remaining <= ticks; remaining++) {
+            travel = 1 + .91 * travel;
+            double input = remaining > 6 || remaining == 1 ? .02548 : .0196;
+            edge += input * travel;
+        }
+        if (edge <= target + .012) return 0;
+        Vec3d straight = player.getRotationVector(0, player.getYaw());
+        int best = 0;
+        double bestCost = Math.abs(edge - target) + .12 * Math.abs(lane);
+        for (int side = -1; side <= 1; side += 2) {
+            Vec3d delta = player.getRotationVector(0, player.getYaw() + side * 45).subtract(straight).multiply(.02548 * carry);
+            double nextLane = lane + delta.dotProduct(across);
+            if (Math.abs(nextLane) > Math.max(.19, Math.abs(lane) - .025)) continue;
+            double cost = Math.abs(edge + delta.dotProduct(along) - target) + .12 * Math.abs(nextLane);
+            if (cost + .004 < bestCost) {
+                bestCost = cost;
+                best = side;
+            }
+        }
+        return best;
+    }
+
     private static double landingCost(double atTouchdown, double beforeTouchdown, double target, double limit) {
         return Math.abs(atTouchdown - target) + 16 * Math.max(0, beforeTouchdown - limit);
     }
@@ -83,9 +119,15 @@ final class FlatBridge {
         double safeOverhang = player.getWidth() / 2.0 - .07;
         double powered = position.subtract(front).dotProduct(aim.outward().getDoubleVector());
         if (!Double.isFinite(target)) return powered > safeOverhang;
-        double overlapLimit = player.getWidth() * .5 - .013;
+        // Even the highest target requires positive footing before the last horizontal move.
+        double margin = .013 - Math.min(.007, Math.max(0, target - .545));
+        double overlapLimit = player.getWidth() * .5 - margin;
         if (consecutive) {
             double preceding = beforeLanding.subtract(front).dotProduct(aim.outward().getDoubleVector());
+            // Preserve late acceleration inside the landing tolerance. An unnecessary
+            // release here costs speed on the rebound, when there is no time to regain it.
+            if (target >= .465 && ticks <= 4 && powered <= target + .018
+                    && preceding <= overlapLimit - .008) return false;
             double best = landingCost(powered, preceding, target, overlapLimit);
             boolean releaseNow = false;
             // On the touchdown move the support check has already happened. A release

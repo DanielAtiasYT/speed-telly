@@ -90,6 +90,20 @@ final class BridgeAim {
         }
     }
 
+    boolean wouldLeaveFooting(EntityPlayerSP player) {
+        int ticks = FlatBridge.ticksToFloor(player, ledge().getY() + 2);
+        if (ticks != 2 && ticks != 3) return false;
+        Vec3d along = unit(outward());
+        double edge = getEntityPos(player).subtract(Vec3d.ofCenter(ledge())).dotProduct(along) - CLASSIC_FRONT_EDGE;
+        double speed = getVelocity(player).dotProduct(along);
+        for (int t = 1; t < ticks; t++) {
+            speed += .0196;
+            edge += speed;
+            speed *= .91;
+        }
+        return edge > player.width * .5 - .007;
+    }
+
     boolean needsCenterBlock(Set<BlockPos> placed) {
         if (placed.size() != 4) return false;
         for (int i = 0; i < 4; i++) {

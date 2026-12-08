@@ -9,7 +9,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.common.MinecraftForge;
 import org.lwjgl.input.Keyboard;
 
-@Mod(modid="sprintbridge", name="Speed Telly", version="1.6.30", clientSideOnly=true, acceptableRemoteVersions="*")
+@Mod(modid="sprintbridge", name="Speed Telly", version="1.6.31", clientSideOnly=true, acceptableRemoteVersions="*")
 public final class SpeedTellyForge {
     @SubscribeEvent public void creditsKey(net.minecraftforge.fml.common.gameevent.InputEvent.KeyInputEvent event) {
         Minecraft mc=Minecraft.getMinecraft();
@@ -71,8 +71,14 @@ public final class SpeedTellyForge {
     @SubscribeEvent public void frame(TickEvent.RenderTickEvent event) {
         if(event.phase!=TickEvent.Phase.START) return;
         Minecraft mc=Minecraft.getMinecraft();
-        if (mc.mouseHelper!=null && mc.mouseHelper.getClass()==net.minecraft.util.MouseHelper.class)
-            mc.mouseHelper=new ControlledMouse(mc.mouseHelper);
         SprintBridge.frameLook(mc,event.renderTickTime);
+        if (SprintBridge.controlsLook()) {
+            // Other mods can supply their own mouse reader. Drain its deltas
+            // normally while the bridge owns the camera, including with OptiFine.
+            if (mc.mouseHelper != null && !(mc.mouseHelper instanceof ControlledMouse))
+                mc.mouseHelper = new ControlledMouse(mc.mouseHelper);
+        } else if (mc.mouseHelper instanceof ControlledMouse) {
+            mc.mouseHelper = ((ControlledMouse) mc.mouseHelper).original;
+        }
     }
 }

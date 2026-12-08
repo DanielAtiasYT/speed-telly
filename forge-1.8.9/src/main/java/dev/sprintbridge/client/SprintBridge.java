@@ -67,9 +67,10 @@ public final class SprintBridge {
     private static boolean flatSpeed, recoveringAfterFlat;
     private static boolean secondSpeedAfterFlat, straightPlacement;
     private static float previousSideClassicYaw;
-    private static FlatBridge flat;
+    private static FlatBridge flat, chainedRow;
+    private static long sprintStrafeTick = Long.MIN_VALUE;
+    private static int sprintStrafeKey;
     private static OpeningLedge openingLedge, openingRunwayEnd, setupLedge;
-    private static OpeningLedge.RunUpStep setupStep = OpeningLedge.RunUpStep.FORWARD;
     private static final int FLAT_BLOCKS = 4;
     private static boolean openingFlatChain;
     private static boolean waitForRelease;
@@ -94,7 +95,9 @@ public final class SprintBridge {
     private static boolean facingBack, returning, inputReady, beforePhysics;
     private static float classicPitch;
     private static BlockPos confirmedLaunch;
-    private static long speedCoastUntil, classicBrakeUntil;
+    private static long speedCoastStart, speedCoastUntil, classicBrakeUntil;
+    private static long footingCheckTick = Long.MIN_VALUE;
+    private static boolean coastForFooting;
     private static long coastBeforeLanding = Long.MAX_VALUE, coastLandingEnd;
     private static float sideBias, flatEntryYaw, speedYaw;
     private static double strokeLean, leanFrom, leanTo;
@@ -135,7 +138,7 @@ public final class SprintBridge {
     private static double flatTargetCorrection;
     private static double lastFlatStepX, lastFlatStepZ;
     private static long footSampleTick = Long.MIN_VALUE;
-    private static boolean buildingLandingMomentum;
+    private static boolean buildingLandingMomentum, classicFromChain;
     private static long finalDipStart, finalDipEnd;
     private static boolean earlyFlatContacts, rebuildClassic;
     private static long speedEntryContact;
@@ -332,10 +335,25 @@ public final class SprintBridge {
         if (key != options.keyBindForward && key != options.keyBindBack && key != options.keyBindLeft
                 && key != options.keyBindRight && key != options.keyBindSprint && key != options.keyBindJump) return physical;
         if (!held() || !CYCLE.moving()) return physical;
+        Stage stage = CYCLE.stage();
+        if (stage == Stage.RUN_UP || stage == Stage.RUN_UP_TAKEOFF || stage == Stage.RUN_UP_FLIGHT
+                || (openingLedge != null && stage == Stage.BRIDGE_FLIGHT && turnAngle() < 22.5)) {
+            return key == options.keyBindForward || key == options.keyBindSprint || (key == options.keyBindJump && CYCLE.jump());
+        }
+        if (chainedRow != null && CYCLE.stage() == Stage.BRIDGE_FLIGHT && !runner.onGround && turnAngle() < 15
+                && (key == options.keyBindLeft || key == options.keyBindRight || key == options.keyBindForward || key == options.keyBindBack)) {
+            if (sprintStrafeTick != clientTick) {
+                sprintStrafeTick = clientTick;
+                sprintStrafeKey = chainedRow.sprintStrafe(runner, flatLandingTarget() + flatTargetCorrection);
+            }
+            if (sprintStrafeKey != 0) {
+                return key == options.keyBindForward || key == (sprintStrafeKey < 0 ? options.keyBindLeft : options.keyBindRight);
+            }
+        }
         if (flatJump && offsets.enabled && flat != null && !placed.isEmpty() && !runner.onGround
                 && (CYCLE.stage() == Stage.PLACING || CYCLE.stage() == Stage.LANDING)
                 && key != options.keyBindJump && key != options.keyBindSprint && trimFlatLanding()) return false;
-        if (ordinarySpeed && !runner.onGround && landingCoastAt(tickSample)
+        if (ordinarySpeed && !runner.onGround && (landingCoastAt(tickSample) || needsFootingCoast())
                 && key != options.keyBindJump && key != options.keyBindSprint) return false;
         if (ordinarySpeed && tickSample == approachSideTick && !coastingSpeed() && !placingClassicDiagonal()) {
             if (key == options.keyBindForward || key == options.keyBindBack) return false;
@@ -394,7 +412,19 @@ public final class SprintBridge {
     }
 
     private static boolean coastAt(long at) {
-        return at <= speedCoastUntil || landingCoastAt(at);
+        return at >= speedCoastStart && at <= speedCoastUntil || landingCoastAt(at);
+    }
+
+    // Vertical collision is resolved before the last horizontal move. Recheck the
+    // last approach against the real position, which can diverge from the entry plan.
+    private static boolean needsFootingCoast() {
+        if (bridgeAim == null || placed.size() < 2 || !offsets.enabled
+                || (CYCLE.stage() != Stage.PLACING && CYCLE.stage() != Stage.LANDING)) return false;
+        if (footingCheckTick != clientTick) {
+            footingCheckTick = clientTick;
+            coastForFooting = bridgeAim.wouldLeaveFooting(runner);
+        }
+        return coastForFooting;
     }
 
     private static boolean landingCoastAt(long at) {
@@ -592,7 +622,6 @@ public final class SprintBridge {
     }
 
     public static boolean forward() {
-        if (CYCLE.stage() == Stage.RUN_UP && setupStep == OpeningLedge.RunUpStep.COAST) return false;
         if (ordinarySpeed && !runner.onGround && approachSideSector(turnAngle(), tickSample) == 2) return false;
         return !coastingSpeed() && !(flatJump && CYCLE.stage() == Stage.BRIDGE_FLIGHT && flatCoast)
                 && (steering() ? turnKeys.forward() : !CYCLE.backward());
@@ -644,6 +673,7 @@ public final class SprintBridge {
         pendingTap = null;
         preview = null;
         opener = true;
+        chainedRow = null;
         usedGain = leavingGain = classicAfterFlat = rebuildClassic = false;
         flatJump = queuedFlat = flatWasHeld = shapedSpeed = flatCoast = finishOnThisTick = false;
         gainPhase = GainPhase.OFF;
@@ -658,7 +688,6 @@ public final class SprintBridge {
         openingLedge = null;
         openingRunwayEnd = setupLedge = null;
         openingFlatChain = false;
-        setupStep = OpeningLedge.RunUpStep.FORWARD;
         shortSlabSetup = false;
         slabSetupInput = 0;
         slabSetupRoom = 0;
@@ -788,9 +817,7 @@ public final class SprintBridge {
             float approach = sweep.active() ? sweep.yaw(1) : runner.rotationYaw;
             if (setupLedge == null) setupLedge = OpeningLedge.upcoming(world, runner, approach);
             if (setupLedge == null) return;
-            setupStep = shortSlabSetup ? OpeningLedge.RunUpStep.JUMP
-                    : setupLedge.nextRunUpStep(world, runner, approach);
-            if (setupStep != OpeningLedge.RunUpStep.JUMP) return;
+            if (!shortSlabSetup && !setupLedge.shouldJumpNow(world, runner, approach)) return;
         }
         // Start the opener close enough to reach the outer face of the fourth block.
         if (opener && CYCLE.stage() == Stage.RUN_UP_FLIGHT && runner.onGround) {
@@ -935,6 +962,10 @@ public final class SprintBridge {
         return consecutiveFlat || flats.isKeyDown() || queuedFlat;
     }
 
+    static boolean nativeFlatRun() {
+        return chainedRow != null && flatJump && flatLandingTarget() >= .465;
+    }
+
     static double flatLandingTarget() {
         return offsets.enabled ? offsets.level(EDGE_TRAVEL) / 1000.0 : Double.NaN;
     }
@@ -993,8 +1024,12 @@ public final class SprintBridge {
         speedStrokeMix = Double.NaN;
         sideAirEnd = approachSideTick = approachBackTick = -1;
         flatJump = opener || flats.isKeyDown() || queuedFlat;
+        classicFromChain = !flatJump && previousWasFlat && consecutiveFlat;
         openingFlatChain = flatJump && (opener || openingFlatChain);
         consecutiveFlat = previousWasFlat && flatJump && !opener;
+        // For input prediction only. Placement still raycasts its actual attachment.
+        chainedRow = consecutiveFlat && flat != null && bridgeAim != null && takeoff.equals(flat.block(FLAT_BLOCKS))
+                ? new FlatBridge(new BridgeAim(takeoff, bridgeAim.outward(), bridgeAim.back())) : null;
         if (consecutiveFlat && flat != null && bridgeAim != null && offsets.enabled && placed.size() == FLAT_BLOCKS) {
             BridgeAim previous = bridgeAim;
             double lastLanding = getEntityPos(runner).subtract(Vec3d.ofCenter(flat.block(FLAT_BLOCKS)))
@@ -1613,13 +1648,8 @@ public final class SprintBridge {
             flat = new FlatBridge(bridgeAim);
             int ticks = FlatBridge.ticksToFloor(runner, takeoff.getY() + 1);
             boolean level = !OpeningLedge.partial(world, runner, openingLedge.ledge());
-            if (facingBack && sample < raisedAt) {
-                // A full sprint approach can afford one more coast early in the
-                // ascent. Leave the descent powered so the rebound keeps its speed.
-                flatCoast = level && ticks >= 10 && flat.wouldOvershoot(runner, ticks, flatLandingTarget() + flatTargetCorrection, carryingFlatMomentum());
-                return false;
-            }
-            if (ticks >= 5 && level)
+            if (facingBack && sample < raisedAt) return false;
+            if (ticks >= 5 && level && turnAngle() >= 22.5)
                 flatCoast = flat.wouldOvershoot(runner, ticks, flatLandingTarget() + flatTargetCorrection, carryingFlatMomentum());
             if (ticks > 5) return false;
             OpeningLedge.Angles aim = openingLedge.find(world, runner, eye, flatEntryYaw, true, faceHeights[0]);
@@ -1765,6 +1795,21 @@ public final class SprintBridge {
                             if (plan == null) sideAirEnd = previousSideEnd;
                         }
                         earlyClassicAfterFlat = plan != null;
+                        if (classicFromChain && plan != null && landingReach > 0
+                                && BridgeAim.CLASSIC_FRONT_EDGE - landingInset - plan.landingAdvance() > .035) {
+                            // The flat ends with a level landing. The first raised landing is
+                            // shorter. Compare the normal entry while we can still keep sprint.
+                            float earlyYaw = speedYaw;
+                            ClassicPlan later = chooseClassicHeading(preferredYaw, false);
+                            if (later != null && later.look().turnTicks() == FIRST_CONTACT_TICKS
+                                    && classicLandingError(later.landingAdvance(), later.launchReserve()) + later.sideCost() + .012
+                                    < classicLandingError(plan.landingAdvance(), plan.launchReserve()) + plan.sideCost()) {
+                                plan = later;
+                                earlyClassicAfterFlat = false;
+                            } else {
+                                speedYaw = earlyYaw;
+                            }
+                        }
                     }
                     if (plan == null) plan = chooseClassicHeading(preferredYaw, false);
                 } else {
@@ -1822,7 +1867,8 @@ public final class SprintBridge {
                 classicPitch = look.pitch();
                 int turnDuration = Math.min(turnSamples, look.turnTicks() * STEP);
                 int firstClickTicks = look.turnTicks();
-                speedCoastUntil = plan.earlyCoast() == 0 ? 0 : tickSample + (long)plan.earlyCoast() * STEP;
+                speedCoastStart = plan.coastDelay() == 0 ? tickSample : tickSample + (long)(plan.coastDelay() + 1) * STEP;
+                speedCoastUntil = plan.earlyCoast() == 0 ? 0 : tickSample + (long)(plan.coastDelay() + plan.earlyCoast()) * STEP;
                 coastLandingEnd = tickSample + (long)plan.landingTicks() * STEP;
                 coastBeforeLanding = plan.lateCoast() == 0 ? Long.MAX_VALUE : coastLandingEnd - (long)(plan.lateCoast()-1) * STEP;
                 classicBrakeUntil = plan.brake() == 0 ? 0 : tickSample + (long)plan.brake() * STEP;
@@ -1876,6 +1922,7 @@ public final class SprintBridge {
         final SpeedFinish.ClassicLook look;
 
         final int earlyCoast;
+        final int coastDelay;
 
         final int lateCoast;
 
@@ -1889,11 +1936,12 @@ public final class SprintBridge {
 
         final double landingAdvance;
 
-        ClassicPlan(SpeedFinish.ClassicLook look, int earlyCoast, int lateCoast, int brake, int landingTicks, double launchReserve, double sideCost, double landingAdvance) {
+        ClassicPlan(SpeedFinish.ClassicLook look, int earlyCoast, int coastDelay, int lateCoast, int brake, int landingTicks, double launchReserve, double sideCost, double landingAdvance) {
 
             this.look = look;
 
             this.earlyCoast = earlyCoast;
+            this.coastDelay = coastDelay;
 
             this.lateCoast = lateCoast;
 
@@ -1912,6 +1960,7 @@ public final class SprintBridge {
         SpeedFinish.ClassicLook look() { return look; }
 
         int earlyCoast() { return earlyCoast; }
+        int coastDelay() { return coastDelay; }
 
         int lateCoast() { return lateCoast; }
 
@@ -2000,17 +2049,22 @@ public final class SprintBridge {
         Vec3d[] delayedInputs = ordinarySpeed && !immediate ? predictEntryInputs(FIRST_CONTACT_TICKS + 1 - ENTRY_TICKS) : null;
         ClassicPlan best = null;
         double bestError = Double.POSITIVE_INFINITY;
-        for (int input = -oldBrake; input <= (ordinarySpeed && !buildingLandingMomentum ? 8 : 4); input++) {
+        int lastInput = ordinarySpeed && !buildingLandingMomentum ? 8 : 4;
+        // A first-tick coast gives up sprint acceleration for the rest of the entry.
+        // On a fast flat exit, also try coasting for one later pre-placement tick.
+        int delayedCoasts = classicFromChain && landingReach > 0 ? entryTicks - 2 : 0;
+        for (int input = -oldBrake; input <= lastInput + delayedCoasts; input++) {
+            int coastDelay = Math.max(0, input - lastInput);
             int brake = Math.max(0, -input);
-            int earlyCoast = input <= 4 ? Math.max(0, input) : (input - 5) / 2;
-            int lateCoast = input <= 4 ? 0 : 1 + (input - 5) % 2;
+            int earlyCoast = coastDelay > 0 ? 1 : input <= 4 ? Math.max(0, input) : (input - 5) / 2;
+            int lateCoast = coastDelay > 0 || input <= 4 ? 0 : 1 + (input - 5) % 2;
             int strafeDirection = straightPlacement ? 0 : returnSign;
-            SpeedFinish model = new SpeedFinish(bridgeAim, runner, speedYaw, earlyCoast, lateCoast, brake, strafeDirection,
+            SpeedFinish model = new SpeedFinish(bridgeAim, runner, speedYaw, earlyCoast, coastDelay, lateCoast, brake, strafeDirection,
                     ordinarySpeed ? sightFraction : .5f, ordinarySpeed ? preferredDip : 1.8f, turningInputs);
             SpeedFinish.ClassicLook look = model.classicLook(entryTicks, contact);
             double timingCost = 0;
             if (delayedInputs != null && look == null) {
-                model = new SpeedFinish(bridgeAim, runner, speedYaw, earlyCoast, lateCoast, brake, strafeDirection,
+                model = new SpeedFinish(bridgeAim, runner, speedYaw, earlyCoast, coastDelay, lateCoast, brake, strafeDirection,
                         sightFraction, preferredDip, delayedInputs);
                 look = model.classicLook(FIRST_CONTACT_TICKS + 1, contact);
                 timingCost = 5 - offset(SPEED_CLICK);
@@ -2033,7 +2087,7 @@ public final class SprintBridge {
             } else error += Math.abs(advance - 3.58) + .012 * earlyCoast;
             if (error < bestError) {
                 bestError = error;
-                best = new ClassicPlan(look, earlyCoast, lateCoast, brake, model.ticksToLanding(), launchMargin, sideCost, advance);
+                best = new ClassicPlan(look, earlyCoast, coastDelay, lateCoast, brake, model.ticksToLanding(), launchMargin, sideCost, advance);
             }
         }
         return best;

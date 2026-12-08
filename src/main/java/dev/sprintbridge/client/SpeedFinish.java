@@ -18,7 +18,7 @@ final class SpeedFinish {
     private final double reach;
     private final float sightFraction, preferredDip;
 
-    SpeedFinish(BridgeAim aim, ClientPlayerEntity player, float yaw, int coastTicks, int lateCoast, int brakeTicks, int sign,
+    SpeedFinish(BridgeAim aim, ClientPlayerEntity player, float yaw, int coastTicks, int coastDelay, int lateCoast, int brakeTicks, int sign,
                 float sightFraction, float preferredDip, Vec3d[] turningInputs) {
         this.aim = aim;
         this.sightFraction = sightFraction;
@@ -36,7 +36,7 @@ final class SpeedFinish {
             double acceleration = t > touchdown ? 0.098 : .0196;
             Vec3d input = heading.negate();
             if (t <= brakeTicks) input = input.add(heading.z * sign, 0, -heading.x * sign).normalize();
-            if (t <= touchdown && (t <= coastTicks || t > touchdown - lateCoast)) acceleration = 0;
+            if (t <= touchdown && (t > coastDelay && t <= coastDelay + coastTicks || t > touchdown - lateCoast)) acceleration = 0;
             Vec3d movement = turningInputs != null && t <= turningInputs.length && acceleration != 0 && t <= touchdown
                     ? turningInputs[t - 1] : input.multiply(acceleration);
             // A press is consumed before movement. From the first Classic use

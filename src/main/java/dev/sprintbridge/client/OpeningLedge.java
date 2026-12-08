@@ -73,13 +73,11 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
 
     record LandingSight(int ticks, float pitch) {}
 
-    enum RunUpStep { JUMP, FORWARD, COAST }
-
     /** Use the first setup jump whose touchdown carries into the next takeoff. */
-    RunUpStep nextRunUpStep(ClientWorld world, ClientPlayerEntity player, float approachYaw) {
+    boolean shouldJumpNow(ClientWorld world, ClientPlayerEntity player, float approachYaw) {
         Vec3d normal = outward.getDoubleVector();
         double edge = Vec3d.ofCenter(ledge).dotProduct(normal) + .5;
-        if (edge - player.getEntityPos().dotProduct(normal) < 1) return RunUpStep.JUMP;
+        if (edge - player.getEntityPos().dotProduct(normal) < 1) return true;
         Box bounds = player.getBoundingBox();
         Vec3d forward = player.getRotationVector(0, approachYaw);
         Vec3d launch = player.getRotationVector(0, player.getYaw());
@@ -96,11 +94,11 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
         // At an outside corner, keep walking forward while the view aligns with the runway.
         // Jumping into the side edge here leaves too little forward speed on the next landing.
         if (levelRunway && edge - player.getEntityPos().dotProduct(normal) > 2
-                && Math.abs(lane) > .26 && lane * launch.dotProduct(cross) > .025) return RunUpStep.FORWARD;
+                && Math.abs(lane) > .26 && lane * launch.dotProduct(cross) > .025) return false;
         if ((lowerSlab || levelRunway) && player.isSprinting()) {
-            if (edge - player.getEntityPos().dotProduct(normal) > 5) return RunUpStep.FORWARD;
-            var step = planApproach(player, approachYaw, rise, groundInput, friction, lowerSlab);
-            if (step != null) return step;
+            if (edge - player.getEntityPos().dotProduct(normal) > 5) return false;
+            int steps = poweredStepsToJump(player, approachYaw, rise, groundInput, friction, lowerSlab);
+            if (steps >= 0) return steps == 0;
         }
         Vec3d velocity = player.getVelocity().multiply(1, 0, 1)
                 .add(launch.multiply((player.isSprinting() ? .2 : 0) + groundInput)).add(0, rise, 0);
@@ -112,20 +110,19 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
             double overhang = bounds.getCenter().dotProduct(normal) - edge;
             if (velocity.y < 0 && step.y > velocity.y + 1e-7) {
                 double target = launchOverhang(world, player, bounds.minY);
-                if (overhang >= target) return RunUpStep.JUMP;
-                return RunUpStep.FORWARD;
+                return overhang >= target;
             }
-            if (overhang > player.getWidth() || bounds.minY < ledge.getY() - 1) return RunUpStep.JUMP;
+            if (overhang > player.getWidth() || bounds.minY < ledge.getY() - 1) return true;
             double drag = tick == 0 ? friction * .91 : .91;
             velocity = new Vec3d(step.x * drag, ((step.y == velocity.y ? velocity.y : 0) - gravity) * .98,
                     step.z * drag).add(forward.multiply(airInput));
         }
-        return RunUpStep.JUMP;
+        return true;
     }
 
-    // Pick the shortest grounded approach that clears the raised Classic center
-    // after the flat, with the last runway tile still supporting the setup landing.
-    private RunUpStep planApproach(ClientPlayerEntity player, float yaw, double rise, double acceleration,
+    // Fit the setup jump to the runway. A high edge target favors a fast touchdown
+    // on the last tile so the following flat can use its natural sprint impulse.
+    private int poweredStepsToJump(ClientPlayerEntity player, float yaw, double rise, double acceleration,
                                    double friction, boolean lowerSlab) {
         Vec3d forward = player.getRotationVector(0, yaw);
         Vec3d along = outward.getDoubleVector(), cross = new Vec3d(-along.z, 0, along.x);
@@ -147,39 +144,31 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
         double flatTarget = SprintBridge.flatLandingTarget();
         boolean edgeStart = !lowerSlab && flatTarget > .465;
         double best = Double.POSITIVE_INFINITY;
-        RunUpStep first = null;
-        for (int steps = 0; steps <= 5; steps++) {
-            for (int coastMask = 0; coastMask < (1 << steps); coastMask++) {
-                Vec3d pos = origin, velocity = player.getVelocity();
-                // A coast uses the forward velocity already earned. Never plan a
-                // stationary wait, or move sideways to tune the launch distance.
-                if ((coastMask & 1) != 0 && velocity.dotProduct(along) < .04) continue;
-                for (int t = 0; t < steps; t++) {
-                    Vec3d step = (coastMask & (1 << t)) == 0 ? velocity.add(poweredStep) : velocity;
-                    pos = pos.add(step);
-                    velocity = step.multiply(drag);
+        int bestSteps = -1;
+        Vec3d position = origin, velocity = player.getVelocity();
+        double halfWidth = player.getWidth() * .5;
+        for (int steps = 0; steps <= 8; steps++) {
+            Vec3d launch = velocity.add(jumpInput);
+            Vec3d landing = position.add(launch.multiply(1 + drag * carry)).add(forward.multiply(airTravel));
+            double touchdown = landing.dotProduct(along) - .5;
+            double touchdownSpeed = launch.dotProduct(along) * drag * retention + .02548 * .91 * carry * forward.dotProduct(along);
+            double beforeTouchdown = touchdown - touchdownSpeed / .91;
+            double side = Math.abs(landing.dotProduct(cross));
+            // Vanilla tests vertical contact before the final horizontal step.
+            // An earlier supported jump is preferable to sprinting off an unsupported one.
+            if (touchdown >= (lowerSlab ? .435 : -.08) && beforeTouchdown < halfWidth - .006 && side <= .60) {
+                double goal = edgeStart ? flatTarget - 6.4 * (touchdownSpeed - .258) : (lowerSlab ? .55 : .465);
+                double cost = Math.abs(touchdown - goal) + .12 * side + .002 * steps;
+                if (cost < best) {
+                    best = cost;
+                    bestSteps = steps;
                 }
-                Vec3d launch = velocity.add(jumpInput);
-                Vec3d landing = pos.add(launch.multiply(1 + drag * carry)).add(forward.multiply(airTravel));
-                double overhang = landing.dotProduct(along) - .5;
-                double finalSpeed = launch.dotProduct(along) * drag * retention + .02548 * .91 * carry;
-                // A bottom slab ends the opening jump two ticks earlier as the
-                // feet meet the full-height row. Reserve room for the next rebound.
-                double min = (lowerSlab ? .515 : .415) + 3.5 * Math.max(0, .258 - finalSpeed);
-                double max = player.getWidth() * .5 + finalSpeed / .91 - (lowerSlab ? .006 : .04);
-                double side = landing.dotProduct(cross);
-                if (overhang < min || overhang > max || Math.abs(side) > .60) continue;
-                double goal = edgeStart ? flatTarget - 6 * (finalSpeed - .258) : (lowerSlab ? .55 : .465);
-                double cost = Math.abs(overhang - goal) + .12 * Math.abs(side)
-                        + .006 * steps + .008 * Integer.bitCount(coastMask);
-                if (cost >= best) continue;
-                best = cost;
-                first = steps == 0 ? RunUpStep.JUMP
-                        : ((coastMask & 1) == 0 ? RunUpStep.FORWARD : RunUpStep.COAST);
             }
-            if (first != null && !edgeStart) return first;
+            Vec3d step = velocity.add(poweredStep);
+            position = position.add(step);
+            velocity = step.multiply(drag);
         }
-        return first;
+        return bestSteps;
     }
 
     boolean readyOnLanding(ClientWorld world, ClientPlayerEntity player, BlockPos footing) {

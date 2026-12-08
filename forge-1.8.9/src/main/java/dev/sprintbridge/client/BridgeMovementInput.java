@@ -47,6 +47,14 @@ final class BridgeMovementInput extends MovementInput {
         moveStrafe=original.moveStrafe;
         jump=original.jump;
         sneak=original.sneak;
+        // These phases select actual keys. Pass W and the Space tap straight through
+        // during the setup, and let vanilla apply the chained flat's directional keys.
+        Stage stage = SprintBridge.CYCLE.stage();
+        boolean runUp = stage == Stage.RUN_UP || stage == Stage.RUN_UP_TAKEOFF || stage == Stage.RUN_UP_FLIGHT;
+        if (SprintBridge.held() && (runUp || SprintBridge.nativeFlatRun())) {
+            tracking = false;
+            return;
+        }
         if (!SprintBridge.held() || !SprintBridge.CYCLE.moving() || player.isCollidedHorizontally
                 || player.capabilities.isFlying || player.isInWater() || player.isInLava() || sneak) {
             tracking=false;
@@ -114,10 +122,6 @@ final class BridgeMovementInput extends MovementInput {
             newForward=.81;
         }
         moveStrafe=(float)Legacy.clamp(newSide,side>0?0:side<0?-1:-.4,side<0?0:side>0?1:.4);
-        Stage stage = SprintBridge.CYCLE.stage();
-        if (side == 0 && (stage == Stage.RUN_UP || stage == Stage.RUN_UP_TAKEOFF || stage == Stage.RUN_UP_FLIGHT)) {
-            moveStrafe = 0;
-        }
         moveForward=(float)Legacy.clamp(newForward,forward<0?-1:forward>0?.81:-.4,forward>0?1:forward<0?0:.4);
     }
 }

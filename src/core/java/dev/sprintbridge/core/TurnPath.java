@@ -232,7 +232,7 @@ public final class TurnPath {
             }
             controls[i + 2] = position;
         }
-        // Repeated endpoints give this single BÃ©zier zero velocity and acceleration
+        // Repeated endpoints give this single Bézier zero velocity and acceleration
         // at rest. Ordered control points preserve the measured sweep direction.
         controls[0] = controls[1] = 0;
         controls[11] = controls[12] = 1;

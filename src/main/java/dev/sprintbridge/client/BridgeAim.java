@@ -56,6 +56,20 @@ record BridgeAim(BlockPos ledge, Direction outward, Vec3d back) {
         };
     }
 
+    boolean wouldLeaveFooting(ClientPlayerEntity player) {
+        int ticks = FlatBridge.ticksToFloor(player, ledge().getY() + 2);
+        if (ticks != 2 && ticks != 3) return false;
+        Vec3d along = outward().getDoubleVector();
+        double edge = player.getEntityPos().subtract(Vec3d.ofCenter(ledge())).dotProduct(along) - CLASSIC_FRONT_EDGE;
+        double speed = player.getVelocity().dotProduct(along);
+        for (int t = 1; t < ticks; t++) {
+            speed += .0196;
+            edge += speed;
+            speed *= .91;
+        }
+        return edge > player.getWidth() * .5 - .007;
+    }
+
     boolean needsCenterBlock(Set<BlockPos> placed) {
         if (placed.size() != 4) return false;
         for (int i = 0; i < 4; i++) {

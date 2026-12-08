@@ -9,7 +9,7 @@ import java.util.Properties;
 /** Portable preset. Physical units stay here so both game versions use the same scale. */
 final class OffsetProfile {
     enum Axis {
-        EDGE_TRAVEL("Landing target (270-531)", 0.261), TURN_YAW("Turnout yaw", 0.8), PLACEMENT_YAW("Classic placement yaw", 1.0),
+        EDGE_TRAVEL("Landing target (" + MIN_LANDING + "-" + MAX_LANDING + ")", (MAX_LANDING - MIN_LANDING) / 1000.0), TURN_YAW("Turnout yaw", 0.8), PLACEMENT_YAW("Classic placement yaw", 1.0),
         FLAT_ENTRY("Flat entry yaw", 0.8), FLAT_EXIT("Flat exit yaw", 0.8),
         FORWARD_PITCH("Forward pitch", 1.0), RETURN_PITCH("Return pitch", 0.4),
         FACE("Classic hit height", 0.025), DIP("Final pitch dip", 0.6),
@@ -47,7 +47,7 @@ final class OffsetProfile {
         Axis(String label, double range) { this.label = label; this.range = range; }
     }
     static final int MIN_LANDING = 270;
-    static final int MAX_LANDING = 531;
+    static final int MAX_LANDING = 556;
     static final String EXT = ".telly";
     private final int[] levels = new int[Axis.values().length];
     boolean enabled = true, center;
@@ -112,12 +112,12 @@ final class OffsetProfile {
                 }
                 p.set(a, value);
             }
-            // The old active file had no revision marker. Only its stock configuration
-            // inherits the new default. Imported presets always retain their chosen reach.
-            if (activeSettings && (legacy || previous) && p.enabled && p.turn == 100) {
+            // Only the original percentage-based stock setting follows the current default.
+            // Presets with a numeric landing coordinate retain that exact target.
+            if (activeSettings && legacy && p.enabled && p.turn == 100) {
                 OffsetProfile previousStock = stock(p.center);
                 previousStock.set(Axis.EDGE_TRAVEL, p.level(Axis.EDGE_TRAVEL));
-                if ((p.level(Axis.EDGE_TRAVEL) == 500 || legacy && p.level(Axis.EDGE_TRAVEL) == MIN_LANDING) && Arrays.equals(p.levels, previousStock.levels)) p.set(Axis.EDGE_TRAVEL, MAX_LANDING);
+                if ((p.level(Axis.EDGE_TRAVEL) == 500 || p.level(Axis.EDGE_TRAVEL) == MIN_LANDING) && Arrays.equals(p.levels, previousStock.levels)) p.set(Axis.EDGE_TRAVEL, MAX_LANDING);
             }
             return p;
         } catch (IllegalArgumentException e) { throw new IOException("Invalid Speed Telly offset preset", e); }
