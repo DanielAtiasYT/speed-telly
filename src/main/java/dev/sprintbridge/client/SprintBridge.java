@@ -363,9 +363,6 @@ public final class SprintBridge implements ClientModInitializer {
         if (key == options.backKey) return backwardKey();
         if (key == options.jumpKey) return jumpKey();
         if (key == options.sprintKey) return true;
-        if (CYCLE.stage() == Stage.RUN_UP && (setupStep == OpeningLedge.RunUpStep.FORWARD_LEFT
-                || setupStep == OpeningLedge.RunUpStep.FORWARD_RIGHT))
-            return key == (setupStep == OpeningLedge.RunUpStep.FORWARD_LEFT ? options.leftKey : options.rightKey);
         if (steeringSideways()) return key == (steeringLeft ? options.leftKey : options.rightKey);
         if (strafe() > 0) return key == (returnSign > 0 ? options.leftKey : options.rightKey);
         return physical;
@@ -587,6 +584,7 @@ public final class SprintBridge implements ClientModInitializer {
     }
 
     public static boolean forward() {
+        if (CYCLE.stage() == Stage.RUN_UP && setupStep == OpeningLedge.RunUpStep.COAST) return false;
         if (ordinarySpeed && !runner.isOnGround() && approachSideSector(turnAngle(), tickSample) == 2) return false;
         return !coastingSpeed() && !(flatJump && CYCLE.stage() == Stage.BRIDGE_FLIGHT && flatCoast)
                 && (steering() ? turnKeys.forward() : !CYCLE.backward());
@@ -692,13 +690,12 @@ public final class SprintBridge implements ClientModInitializer {
             Direction lane = client.player.getHorizontalFacing();
             float laneYaw = near(initialYaw, lane.getPositiveHorizontalDegrees());
             float laneAngle = Math.abs(laneYaw - initialYaw);
-            // A view closer to straight than to diagonal indicates a cardinal row.
-            // With an oblique run-up the sideways sprint impulse can otherwise
-            // carry the first four contacts past that row, even on a wide platform.
-            boolean align = laneAngle <= 22.5f;
-            // Probe the same lane the approach will travel. An off-center view
-            // can point off the side of a narrow runway before the turn begins.
-            var upcoming = OpeningLedge.upcoming(client.world, client.player, align ? laneYaw : initialYaw);
+            // A diagonal sightline can leave a narrow runway or reach a different
+            // row on a wide platform. Follow the starting row when it extends forward.
+            var upcoming = OpeningLedge.upcoming(client.world, client.player, laneYaw);
+            boolean align = laneAngle <= 22.5f || (laneAngle < 45 && upcoming != null && upcoming.outward() == lane
+                    && Vec3d.ofCenter(upcoming.ledge()).subtract(client.player.getEntityPos()).dotProduct(lane.getDoubleVector()) > .5);
+            if (!align) upcoming = OpeningLedge.upcoming(client.world, client.player, initialYaw);
             boolean followLane = align && upcoming != null && upcoming.outward() == lane;
             float approachYaw = followLane ? upcoming.approachYaw(client.player, laneYaw) : initialYaw;
             if (upcoming != null && !upcoming.canApproach(client.world, client.player, approachYaw)) {
@@ -746,7 +743,7 @@ public final class SprintBridge implements ClientModInitializer {
             float approach = sweep.active() ? sweep.yaw(1) : runner.getYaw();
             if (setupLedge == null) setupLedge = OpeningLedge.upcoming(world, runner, approach);
             if (setupLedge == null) return;
-            setupStep = setupLedge.nextRunUpStep(world, runner, approach, placeRight);
+            setupStep = setupLedge.nextRunUpStep(world, runner, approach);
             if (setupStep != OpeningLedge.RunUpStep.JUMP) return;
         }
         // Start the opener close enough to reach the outer face of the fourth block.
@@ -1942,7 +1939,7 @@ public final class SprintBridge implements ClientModInitializer {
         float end = directedYaw(initialYaw, speedYaw, -returnSign);
         int leadIn = postFlatLeadIn(waitTicks > 0);
         path.begin(start + leadIn, ENTRY_TICKS * STEP - leadIn, initialYaw, 0, end, 0);
-        path.useReferenceStroke(true, speedStrokeMix);
+        path.usePlacementStroke(speedStrokeMix, centeredClassic && !classicAfterFlat);
         path.setRhythm(offset(SPEED_RHYTHM) * (2 * strokeLean - 1));
         path.setTimeBias(entryTimeBias(waitTicks > 0));
         if (returning && tightRebound && sweep.active()) {
@@ -1980,7 +1977,7 @@ public final class SprintBridge implements ClientModInitializer {
         sweep.begin(motionStart, duration - leadIn, runner.getYaw(), runner.getPitch(), directedYaw(speedYaw, -returnSign),
                 pitch, 0, placementPeak, 0);
         var random = ThreadLocalRandom.current();
-        sweep.useReferenceStroke(true, speedStrokeMix);
+        sweep.usePlacementStroke(speedStrokeMix, centeredClassic && !classicAfterFlat);
         sweep.setRhythm(offset(SPEED_RHYTHM) * (2 * strokeLean - 1));
         sweep.setTimeBias(entryTimeBias(!earlyClassicAfterFlat));
         if (fromRebound) sweep.roundReversal(incomingRate, remainingYaw);
@@ -2400,4 +2397,3 @@ public final class SprintBridge implements ClientModInitializer {
         return false;
     }
 }
-

@@ -1,5 +1,6 @@
 package dev.sprintbridge.client;
 
+import dev.sprintbridge.core.BridgeCycle.Stage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.util.MovementInput;
@@ -49,7 +50,7 @@ final class BridgeMovementInput extends MovementInput {
         if (!SprintBridge.held() || !SprintBridge.CYCLE.moving() || player.isCollidedHorizontally
                 || player.capabilities.isFlying || player.isInWater() || player.isInLava() || sneak) {
             tracking=false;
-            if (!SprintBridge.held() || SprintBridge.CYCLE.stage()==dev.sprintbridge.core.BridgeCycle.Stage.RUN_UP) {
+            if (!SprintBridge.held() || SprintBridge.CYCLE.stage()==Stage.RUN_UP) {
                 double heading=Math.toRadians(Math.round(player.rotationYaw/90f)*90);
                 laneSin=Math.sin(heading); laneCos=Math.cos(heading);
             }
@@ -113,6 +114,10 @@ final class BridgeMovementInput extends MovementInput {
             newForward=.81;
         }
         moveStrafe=(float)Legacy.clamp(newSide,side>0?0:side<0?-1:-.4,side<0?0:side>0?1:.4);
+        Stage stage = SprintBridge.CYCLE.stage();
+        if (side == 0 && (stage == Stage.RUN_UP || stage == Stage.RUN_UP_TAKEOFF || stage == Stage.RUN_UP_FLIGHT)) {
+            moveStrafe = 0;
+        }
         moveForward=(float)Legacy.clamp(newForward,forward<0?-1:forward>0?.81:-.4,forward>0?1:forward<0?0:.4);
     }
 }

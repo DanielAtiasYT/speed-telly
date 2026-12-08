@@ -201,6 +201,17 @@ public final class TurnPath {
         evenSpeed = false;
     }
 
+    /** Keep a short Center sweep moving at a comparable speed through its middle. */
+    public void usePlacementStroke(double mix, boolean centered) {
+        useReferenceStroke(true, mix);
+        if (centered) {
+            // A shorter sweep has less distance to cover in the same three ticks.
+            // A rounder ramp uses that time at the ends, preserving the contact and the heading.
+            double shortfall = Math.max(0, 1 - Math.abs(yawDistance) / 176.0);
+            placementRamp += Math.min(.13, shortfall * (1 - placementRamp));
+        }
+    }
+
     /** Blend two observed sweeps once, then interpolate monotonically at render time. */
     public void useReferenceStroke(boolean toBlocks, double mix) {
         useReferenceStroke(toBlocks, mix, true);
@@ -221,7 +232,7 @@ public final class TurnPath {
             }
             controls[i + 2] = position;
         }
-        // Repeated endpoints give this single Bézier zero velocity and acceleration
+        // Repeated endpoints give this single BÃ©zier zero velocity and acceleration
         // at rest. Ordered control points preserve the measured sweep direction.
         controls[0] = controls[1] = 0;
         controls[11] = controls[12] = 1;
