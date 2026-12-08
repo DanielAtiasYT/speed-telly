@@ -31,6 +31,7 @@ final class OffsetScreen extends Screen implements OffsetLayout.View {
             @Override public boolean keyPressed(KeyInput key) {
                 int code = key.key();
                 int digit = code >= 48 && code <= 57 ? code - 48 : code >= 320 && code <= 329 ? code - 320 : -1;
+                if ((code == 46 || code == 330) && editor.decimalPoint(axis)) return true;
                 if(digit >= 0) {
                     setValue((editor.typeDigit(axis,digit)-axis.min)/(double)(axis.max-axis.min));
                     return true;

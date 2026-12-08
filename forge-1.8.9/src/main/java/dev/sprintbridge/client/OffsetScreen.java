@@ -46,6 +46,7 @@ final class OffsetScreen extends GuiScreen implements OffsetLayout.View {
     @Override protected void mouseReleased(int mx,int my,int key) { dragging=null;super.mouseReleased(mx,my,key); }
     @Override protected void keyTyped(char c,int key) throws IOException {
         if(key==Keyboard.KEY_ESCAPE) close();
+        else if (focused != null && (c == '.' || c == ',') && editor.decimalPoint(sliders.get(focused.id))) return;
         else if(focused!=null && c>='0' && c<='9') editor.typeDigit(sliders.get(focused.id),c-'0');
         else if(focused!=null && (key==Keyboard.KEY_LEFT || key==Keyboard.KEY_RIGHT)) {
             OffsetEditor.Knob a=sliders.get(focused.id);

@@ -9,7 +9,7 @@ import java.util.Properties;
 /** Portable preset. Physical units stay here so both game versions use the same scale. */
 final class OffsetProfile {
     enum Axis {
-        EDGE_TRAVEL("Landing target", (MAX_LANDING - MIN_LANDING) / 1000.0), TURN_YAW("Turnout yaw", 0.8), PLACEMENT_YAW("Classic placement yaw", 1.0),
+        EDGE_TRAVEL("Landing target", (MAX_LANDING - MIN_LANDING) / 1000.0), RELEASE_SPREAD("Final turn spread", 9.9), TURN_YAW("Turnout yaw", 0.8), PLACEMENT_YAW("Classic placement yaw", 1.0),
         FLAT_ENTRY("Flat entry yaw", 0.8), FLAT_EXIT("Flat exit yaw", 0.8),
         FORWARD_PITCH("Forward pitch", 1.0), RETURN_PITCH("Return pitch", 0.4),
         FACE("Classic hit height", 0.025), DIP("Final pitch dip", 0.6),
@@ -58,6 +58,7 @@ final class OffsetProfile {
     OffsetProfile() {
         Arrays.fill(levels, 50);
         set(Axis.START_VAR, 1);
+        set(Axis.RELEASE_SPREAD, 30);
         set(Axis.EDGE_TRAVEL, MAX_LANDING);
     }
     OffsetProfile copy() {
@@ -68,8 +69,8 @@ final class OffsetProfile {
     }
     int level(Axis axis) { return levels[axis.ordinal()]; }
     void set(Axis axis, int value) {
-        int min = axis == Axis.EDGE_TRAVEL ? LEGACY_LANDING : 1;
-        int max = axis == Axis.EDGE_TRAVEL ? MAX_LANDING : 100;
+        int min = axis == Axis.EDGE_TRAVEL ? LEGACY_LANDING : axis == Axis.RELEASE_SPREAD ? 0 : 1;
+        int max = axis == Axis.EDGE_TRAVEL ? MAX_LANDING : axis == Axis.RELEASE_SPREAD ? 99 : 100;
         if (value < min || value > max) throw new IllegalArgumentException(axis.label + " must be " + min + " to " + max);
         levels[axis.ordinal()] = value;
     }
@@ -81,6 +82,7 @@ final class OffsetProfile {
     }
     double delta(Axis axis) {
         if (axis == Axis.EDGE_TRAVEL) return hasLandingTarget() ? (level(axis) - MIN_LANDING) / 1000.0 : 0;
+        if (axis == Axis.RELEASE_SPREAD) return enabled ? level(axis) / 10.0 : 0;
         if (axis == Axis.START_VAR) return enabled ? axis.range * (level(axis) - 1) / 99.0 : 0;
         int d = level(axis) - 50;
         return enabled ? axis.range * d / (d < 0 ? 49.0 : 50.0) : 0;
@@ -113,6 +115,7 @@ final class OffsetProfile {
             p.turn = Integer.parseInt(data.getProperty("lastBlockTurn"));
             if (p.turn < 0 || p.turn > 100) throw new IllegalArgumentException();
             for (Axis a : Axis.values()) {
+                if (a == Axis.RELEASE_SPREAD && !data.containsKey(a.name())) continue;
                 int value = Integer.parseInt(data.getProperty(a.name()));
                 if (a == Axis.EDGE_TRAVEL && legacy) {
                     if (value < 1 || value > 100) throw new IllegalArgumentException();

@@ -13,7 +13,7 @@ buildscript {
 
 apply plugin: 'net.minecraftforge.gradle.forge'
 
-version = "1.6.36"
+version = "1.6.37"
 group = "dev.sprintbridge"
 archivesBaseName = "SpeedTelly-Forge-1.8.9"
 
@@ -53,14 +53,12 @@ processResources {
 }
 
 jar {
-    archiveName = "speed-telly-mod-1.6.36+forge1.8.9.jar"
+    archiveName = "speed-telly-mod-1.6.37+forge1.8.9.jar"
     from(project.files('LICENSE', 'NOTICE')) { into 'META-INF' }
     manifest {
         attributes(
             'Implementation-Title': 'Speed Telly',
-            'Implementation-Version': project.version,
-            'FMLCorePlugin': 'dev.sprintbridge.client.input.HeldKeyPlugin',
-            'FMLCorePluginContainsFMLMod': 'true'
+            'Implementation-Version': project.version
         )
     }
 }

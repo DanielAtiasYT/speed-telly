@@ -147,7 +147,8 @@ public final class SprintBridge implements ClientModInitializer {
     private static boolean earlyFlatContacts, rebuildClassic;
     private static long speedEntryContact;
     private static long pendingEntryStart = -1;
-    private static boolean classicTurnout, releasedTurnout;
+    private static boolean classicTurnout, releasedTurnout, normalExitInputs;
+    private static boolean readingForwardKey;
     private static float releaseYawDelta;
     private static long releaseBlendStart;
     private static float pendingEntryPitch;
@@ -361,7 +362,16 @@ public final class SprintBridge implements ClientModInitializer {
         var options = client.options;
         if (key != options.forwardKey && key != options.backKey && key != options.leftKey
                 && key != options.rightKey && key != options.sprintKey && key != options.jumpKey) return physical;
-        if (!held() || !CYCLE.moving()) return physical;
+        if (readingForwardKey || !held()) return physical;
+        boolean moving = CYCLE.moving();
+        if (normalExitInputs && returning && classicTurnout && (moving || sweep.active())
+                && (releasedTurnout || (!activate.isPressed() && !flats.isPressed() && !queuedFlat))
+                && key != options.jumpKey && key != options.sprintKey) {
+            // Once the cycle stops, honor a player who releases W or changes direction.
+            if (!moving && !activate.isPressed() && !physicalForward(options.forwardKey)) return physical;
+            return travelKey(key, forwardYaw);
+        }
+        if (!moving) return physical;
         Stage stage = CYCLE.stage();
         boolean legacyLanding = offsets.usesLegacyLanding();
         if (plannedSetup && stage == Stage.RUN_UP_FLIGHT && !runner.isOnGround()
@@ -402,11 +412,7 @@ public final class SprintBridge implements ClientModInitializer {
                 && finalLeadStart >= 0 && sample >= finalLeadStart
                 && (fourBlockSpeed || skippingCap())) {
             float travel = speedYaw + 180 - (straightPlacement ? 0 : returnSign * 45);
-            int sector = Math.round(MathHelper.wrapDegrees(travel - runner.getYaw()) / 45f);
-            if (key == options.forwardKey) return Math.abs(sector) <= 1;
-            if (key == options.backKey) return Math.abs(sector) >= 3;
-            if (key == options.leftKey) return sector <= -1 && sector >= -3;
-            if (key == options.rightKey) return sector >= 1 && sector <= 3;
+            if (key != options.jumpKey && key != options.sprintKey) return travelKey(key, travel);
         }
         if (gainingWithDiagonal && returning && !runner.isOnGround() && !CYCLE.jump() && placed.size() == (skippingCap() ? 4 : 5)
                 && diagonalCloserToForward(turnAngle()) && (key == options.rightKey || key == options.leftKey)) {
@@ -432,8 +438,34 @@ public final class SprintBridge implements ClientModInitializer {
         return physical;
     }
 
+    private static boolean travelKey(KeyBinding key, float travel) {
+        var options = MinecraftClient.getInstance().options;
+        int sector = Math.round(MathHelper.wrapDegrees(travel - runner.getYaw()) / 45f);
+        if (key == options.forwardKey) return Math.abs(sector) <= 1;
+        if (key == options.backKey) return Math.abs(sector) >= 3;
+        if (key == options.leftKey) return sector <= -1 && sector >= -3;
+        return key == options.rightKey && sector >= 1 && sector <= 3;
+    }
+
+    private static boolean physicalForward(KeyBinding forward) {
+        // Read the rebinding-aware vanilla state through our own held-key hook.
+        readingForwardKey = true;
+        try {
+            return forward.isPressed();
+        } finally {
+            readingForwardKey = false;
+        }
+    }
+
     public static boolean jumpKey() {
         return CYCLE.jump();
+    }
+
+    // Position relative to the leading face of the last support, in the travel direction.
+    private static double classicStrideTarget() {
+        if (fourBlockSpeed || !ordinarySpeed || !offsets.hasLandingTarget()
+                || !Double.isFinite(lastLandingEdge)) return Double.NaN;
+        return Math.min(offsets.level(EDGE_TRAVEL) / 1000.0, lastLandingEdge + .200);
     }
 
     private static double reachableLandingExtension(double along) {
@@ -476,9 +508,29 @@ public final class SprintBridge implements ClientModInitializer {
                 || (CYCLE.stage() != Stage.PLACING && CYCLE.stage() != Stage.LANDING)) return false;
         if (footingCheckTick != clientTick) {
             footingCheckTick = clientTick;
-            coastForFooting = bridgeAim.wouldLeaveFooting(runner);
+            coastForFooting = bridgeAim.wouldLeaveFooting(runner) || wouldPassClassicTarget();
         }
         return coastForFooting;
+    }
+
+    // Before taking another backward step, forecast the touchdown if we release
+    // the movement keys for the remaining flight. This also handles lower slider values.
+    private static boolean wouldPassClassicTarget() {
+        double target = classicStrideTarget();
+        if (!Double.isFinite(target)) return false;
+        int ticks = FlatBridge.ticksToFloor(runner, bridgeAim.ledge().getY() + 2);
+        if (ticks < 1 || ticks > 4) return false;
+        Vec3d along = bridgeAim.outward().getDoubleVector();
+        double edge = runner.getEntityPos().subtract(Vec3d.ofCenter(bridgeAim.ledge())).dotProduct(along)
+                - BridgeAim.CLASSIC_FRONT_EDGE;
+        double speed = runner.getVelocity().dotProduct(along);
+        double yaw = Math.toRadians(speedYaw + 180 - (straightPlacement ? 0 : returnSign * 45) - forwardYaw);
+        speed += .0196 * Math.cos(yaw);
+        for (int i = 0; i < ticks; i++) {
+            edge += speed;
+            speed *= .91;
+        }
+        return edge > target;
     }
 
     private static boolean landingCoastAt(long at) {
@@ -707,7 +759,7 @@ public final class SprintBridge implements ClientModInitializer {
         segmentPlacementTurn = false;
         pitchArc.clear();
         sweep.clear();
-        classicTurnout = releasedTurnout = false;
+        normalExitInputs = classicTurnout = releasedTurnout = false;
         releaseYawDelta = 0;
         facingBack = returning = inputReady = false;
         highPoint = null;
@@ -1393,17 +1445,25 @@ public final class SprintBridge implements ClientModInitializer {
         return from + MathHelper.wrapDegrees(target - from);
     }
 
+    // Draw once when the final Classic is released. Every render sample of
+    // that turnout then interpolates toward the same heading.
+    private static float releaseHeading() {
+        double spread = offset(RELEASE_SPREAD);
+        return spread == 0 ? forwardYaw : forwardYaw + (float)(spread * ThreadLocalRandom.current().nextDouble(-1, 1));
+    }
+
     // A release can arrive after the fifth click has already started the ordinary
     // turnout. Blend the remaining yaw onto the bridge axis without restarting it.
     private static void finishClassicOnAxis() {
         releasedTurnout = true;
+        float heading = releaseHeading();
         pendingEntryStart = -1;
         if (sweep.active()) {
             float end = sweep.yaw(1);
-            releaseYawDelta = near(end, forwardYaw) - end;
+            releaseYawDelta = near(end, heading) - end;
             releaseBlendStart = sample;
         } else {
-            float current = runner.getYaw(), target = near(current, forwardYaw);
+            float current = runner.getYaw(), target = near(current, heading);
             if (Math.abs(target - current) > .01f) {
                 sweep.begin(sample, 2 * STEP, current, runner.getPitch(), target, runner.getPitch());
             }
@@ -1412,7 +1472,15 @@ public final class SprintBridge implements ClientModInitializer {
 
     private static void turnForward() {
         if (returning) return;
-        classicTurnout = ordinarySpeed && placed.size() == speedBlockCount() && missStart < 0;
+        normalExitInputs = ordinarySpeed && !fourBlockSpeed && !recoveringFromFour && !skippingCap() && missStart < 0;
+        boolean platformFinish = false;
+        if (normalExitInputs && CYCLE.stage() == Stage.STOPPED && runner.isOnGround() && bridgeAim != null) {
+            BlockPos end = bridgeAim.speedFace(3).destination();
+            BlockPos next = end.offset(bridgeAim.outward());
+            platformFinish = runner.supportingBlockPos.filter(p -> !placed.contains(p)
+                    && (p.equals(end) || p.equals(next) || p.equals(next.offset(bridgeAim.outward())))).isPresent();
+        }
+        classicTurnout = ordinarySpeed && (placed.size() == speedBlockCount() || platformFinish) && missStart < 0;
         releasedTurnout = false;
         releaseYawDelta = 0;
         // The last use can arrive before this tick polls the modifier. A short tap
@@ -1596,8 +1664,9 @@ public final class SprintBridge implements ClientModInitializer {
             }
             impulseFraction = 1 - tail / Math.max(1, Math.abs(end - current));
         }
-        if (classicTurnout && !activate.isPressed() && !flats.isPressed() && !queuedFlat) {
-            end = near(end, forwardYaw);
+        boolean released = !activate.isPressed() && !flats.isPressed() && !queuedFlat;
+        if (classicTurnout && (platformFinish || released)) {
+            end = near(end, released ? releaseHeading() : forwardYaw);
             releasedTurnout = true;
         }
         beginTurnKeys(false);

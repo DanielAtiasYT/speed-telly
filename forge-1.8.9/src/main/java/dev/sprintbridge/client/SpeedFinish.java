@@ -47,10 +47,10 @@ final class SpeedFinish {
         eyes = new Vec3d[touchdown + 4];
         bodies = new Box[eyes.length];
         Vec3d diagonal = rotation(0, yaw + 180 - sign * 45);
-        Vec3d origin = BridgeMovementInput.steeringPosition(player);
+        Vec3d origin = getEntityPos(player);
         eyes[0] = origin.add(0, player.getEyeHeight(), 0);
-        bodies[0] = getBoundingBox(player).offset(origin.x-player.posX, 0, origin.z-player.posZ);
-        Vec3d velocity = BridgeMovementInput.steeringVelocity(player);
+        bodies[0] = getBoundingBox(player);
+        Vec3d velocity = getVelocity(player);
         for (int t = 1; t < eyes.length; t++) {
             double acceleration = t > touchdown ? 0.098 : .0196;
             Vec3d input = heading.negate();

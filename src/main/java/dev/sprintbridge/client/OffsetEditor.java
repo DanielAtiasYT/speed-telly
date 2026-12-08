@@ -23,11 +23,13 @@ final class OffsetEditor {
         final String label;
         final int min, max;
         Knob(OffsetProfile.Axis axis) {
-            this.axis=axis; label=axis==null ? "Extra last-block turn" : axis==OffsetProfile.Axis.START_VAR ? "Starting aim spread (1 = off)" : axis.label; min=axis==OffsetProfile.Axis.EDGE_TRAVEL ? OffsetProfile.LEGACY_LANDING : axis==null ? 0 : 1;
-            max=axis==OffsetProfile.Axis.EDGE_TRAVEL ? OffsetProfile.MAX_LANDING : 100;
+            this.axis=axis; label=axis==null ? "Extra last-block turn" : axis==OffsetProfile.Axis.START_VAR ? "Starting aim spread (1 = off)" : axis.label; min=axis==OffsetProfile.Axis.EDGE_TRAVEL ? OffsetProfile.LEGACY_LANDING : axis==null || axis==OffsetProfile.Axis.RELEASE_SPREAD ? 0 : 1;
+            max=axis==OffsetProfile.Axis.EDGE_TRAVEL ? OffsetProfile.MAX_LANDING : axis==OffsetProfile.Axis.RELEASE_SPREAD ? 99 : 100;
         }
         int get() { return axis==null ? draft.turn : draft.level(axis); }
         String caption(int value) {
+            if (axis == OffsetProfile.Axis.RELEASE_SPREAD)
+                return label + "   ±" + value / 10 + "." + value % 10 + "°";
             return label + "   " + (axis == OffsetProfile.Axis.EDGE_TRAVEL && value == OffsetProfile.LEGACY_LANDING
                     ? "1.6.28" : Integer.toString(value));
         }
@@ -36,8 +38,29 @@ final class OffsetEditor {
     private Knob numberAxis;
     private int typedNumber;
     private long lastDigit;
+    private boolean tenthsNext;
+    boolean decimalPoint(Knob k) {
+        if (k.axis != OffsetProfile.Axis.RELEASE_SPREAD) return false;
+        long now = System.nanoTime();
+        if (numberAxis != k || now - lastDigit > 1_200_000_000L) typedNumber = 0;
+        numberAxis = k;
+        lastDigit = now;
+        tenthsNext = true;
+        return true;
+    }
+
     int typeDigit(Knob k, int digit) {
         long now = System.nanoTime();
+        if (k.axis == OffsetProfile.Axis.RELEASE_SPREAD) {
+            boolean fraction = tenthsNext && numberAxis == k && now - lastDigit <= 1_200_000_000L;
+            typedNumber = fraction ? typedNumber / 10 * 10 + digit : digit * 10;
+            tenthsNext = false;
+            numberAxis = k;
+            lastDigit = now;
+            k.set(typedNumber);
+            return typedNumber;
+        }
+        tenthsNext = false;
         if (numberAxis != k || now - lastDigit > 1_200_000_000L || typedNumber * 10 + digit > k.max) {
             typedNumber = 0;
         }

@@ -1,7 +1,6 @@
 package dev.sprintbridge.client;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.settings.*;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
@@ -9,21 +8,15 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.common.MinecraftForge;
 import org.lwjgl.input.Keyboard;
 
-@Mod(modid="sprintbridge", name="Speed Telly", version="1.6.36", clientSideOnly=true, acceptableRemoteVersions="*")
+@Mod(modid="sprintbridge", name="Speed Telly", version="1.6.37", clientSideOnly=true, acceptableRemoteVersions="*")
 public final class SpeedTellyForge {
     @SubscribeEvent public void creditsKey(net.minecraftforge.fml.common.gameevent.InputEvent.KeyInputEvent event) {
         Minecraft mc=Minecraft.getMinecraft();
         if(Keyboard.getEventKey()==Keyboard.KEY_UP && Keyboard.getEventKeyState() && !Keyboard.isRepeatEvent()
                 && mc.currentScreen==null && mc.thePlayer!=null) mc.displayGuiScreen(SpeedTellyScreen.notice());
     }
-    private static boolean keysReady;
-
-    public static boolean heldKey(boolean physical, KeyBinding binding) {
-        return keysReady ? SprintBridge.keyState(binding, physical) : physical;
-    }
     @Mod.EventHandler public void init(FMLInitializationEvent event) {
         SprintBridge.init();
-        keysReady=true;
         MinecraftForge.EVENT_BUS.register(this);
     }
     @SubscribeEvent public void tick(TickEvent.ClientTickEvent event) {
@@ -31,16 +24,17 @@ public final class SpeedTellyForge {
         if(event.phase==TickEvent.Phase.START) {
             SprintBridge.tickLook();
             SprintBridge.queueUse(mc);
+            MovementKeys.update(mc);
         } else {
             SprintBridge.finishUse(mc);
             SprintBridge.nextInputs(mc);
+            MovementKeys.update(mc);
         }
     }
     @SubscribeEvent public void beforeMovement(TickEvent.PlayerTickEvent event) {
         Minecraft mc=Minecraft.getMinecraft();
         if(event.phase==TickEvent.Phase.START && event.player==mc.thePlayer) {
             SprintBridge.finishUse(mc);
-            BridgeMovementInput.prepare(mc.thePlayer);
         }
     }
     @SubscribeEvent public void controls(net.minecraftforge.client.event.GuiScreenEvent.InitGuiEvent.Post event) {
@@ -72,6 +66,7 @@ public final class SpeedTellyForge {
         if(event.phase!=TickEvent.Phase.START) return;
         Minecraft mc=Minecraft.getMinecraft();
         SprintBridge.frameLook(mc,event.renderTickTime);
+        MovementKeys.update(mc);
         if (SprintBridge.controlsLook()) {
             // Other mods can supply their own mouse reader. Drain its deltas
             // normally while the bridge owns the camera, including with OptiFine.
