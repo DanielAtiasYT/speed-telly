@@ -47,7 +47,7 @@ final class OffsetProfile {
         Axis(String label, double range) { this.label = label; this.range = range; }
     }
     static final int MIN_LANDING = 270;
-    static final int MAX_LANDING = 556;
+    static final int MAX_LANDING = 570;
     static final String EXT = ".telly";
     private final int[] levels = new int[Axis.values().length];
     boolean enabled = true, center = true;

@@ -9,6 +9,7 @@
     "ControlsMenuMixin",
     "CreditsKeyboardMixin",
     "FrameLimitMixin",
+    "JumpCooldownAccessor",
     "MouseButtonAccessor",
     "MouseMixin",
     "UseKeyMixin"

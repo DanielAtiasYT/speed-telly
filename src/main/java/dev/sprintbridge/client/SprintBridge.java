@@ -8,6 +8,7 @@ import dev.sprintbridge.core.TurnPath;
 import dev.sprintbridge.core.SpeedPitch;
 import dev.sprintbridge.core.TurnKeys;
 import dev.sprintbridge.client.mixin.ClientUseAccessor;
+import dev.sprintbridge.client.mixin.JumpCooldownAccessor;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.loader.api.FabricLoader;
@@ -406,7 +407,9 @@ public final class SprintBridge implements ClientModInitializer {
         return physical;
     }
 
-    public static boolean jumpKey() { return CYCLE.jump(); }
+    public static boolean jumpKey() {
+        return CYCLE.jump() || (usedGain && CYCLE.moving() && unbraked.isPressed());
+    }
 
     private static double reachableLandingExtension(double along) {
         double ready = Math.max(0, Math.min(1, (along - .57) / .17));
@@ -848,11 +851,13 @@ public final class SprintBridge implements ClientModInitializer {
             standingOnPlacement = true;
             confirmedLaunch = flat.block(FLAT_BLOCKS);
         }
-        if (ordinarySpeed && !flatSpeed && runner.isOnGround() && previous == Stage.LANDING && placed.size() == 5) {
-            BlockPos end = bridgeAim.speedFace(3).destination();
+        boolean classicLanding = ordinarySpeed && !flatSpeed && previous == Stage.LANDING;
+        boolean gainLanding = usedGain && shapedSpeed && (previous == Stage.LANDING || previous == Stage.PLACING);
+        if ((classicLanding || gainLanding) && runner.isOnGround() && placed.size() == 5) {
+            BlockPos end = flatSpeed ? bridgeAim.flatSpeedFace(4).destination() : bridgeAim.speedFace(3).destination();
             // Y collision is resolved at the starting footprint of the landing move.
             // Trust this footprint only after vanilla observed a real touchdown on the placed block.
-            boolean landedAtEdge = offset(EDGE_TRAVEL) > 0 && measuredStep && placed.contains(end)
+            boolean landedAtEdge = (usedGain || offset(EDGE_TRAVEL) > 0) && measuredStep && placed.contains(end)
                     && !world.isAir(end) && Math.abs(runner.getY() - end.getY() - 1) < .001
                     && stepX * stepX + stepZ * stepZ < .64
                     && runner.getBoundingBox().offset(-stepX, -.01, -stepZ).intersects(new Box(end));
@@ -874,6 +879,13 @@ public final class SprintBridge implements ClientModInitializer {
         if (previous == Stage.PLACING && shapedSpeed && runner.isOnGround() && !standingOnPlacement
                 && runner.supportingBlockPos.filter(p->placed.contains(p) && p.getY()==takeoff.getY()+1).isPresent()) {
             aimNextBlock();
+            return;
+        }
+        // Vanilla decrements the held-jump cooldown before sampling Space.
+        // A held V jump can touch down before vanilla accepts the next takeoff.
+        if (standingOnPlacement && placed.size() >= 5 && waitingForHeldJump()) {
+            CYCLE.foundSupport();
+            turnForward();
             return;
         }
         boolean belowBridge = takeoff != null && runner.getY() < takeoff.getY() - 0.01;
@@ -2366,9 +2378,17 @@ public final class SprintBridge implements ClientModInitializer {
         turnForward();
         // If the contact arrived on the physics boundary, the new surface and
         // forward turn must be sampled before the rebound can take its impulse.
+        if (waitingForHeldJump()) {
+            CYCLE.foundSupport();
+            return;
+        }
         if (waitForMovement) return;
         CYCLE.tick(true, runner.getVelocity().y, false, true, false);
         startSegment();
+    }
+
+    private static boolean waitingForHeldJump() {
+        return usedGain && ((JumpCooldownAccessor) runner).sprintbridge$getJumpCooldown() > 1;
     }
 
     private static boolean lateGroundClick() {
