@@ -56,6 +56,18 @@ record BridgeAim(BlockPos ledge, Direction outward, Vec3d back) {
         };
     }
 
+    // Four connected supports, climbing once. All rise positions end on
+    // the same block and each use attaches to the preceding confirmed block.
+    Face recoveryFace(int index, int rise) {
+        if (index < rise) return flatFace(index);
+        if (index == rise) return new Face(ledge.offset(outward, rise), Direction.UP);
+        return new Face(ledge.offset(outward, index - 1).up(), outward);
+    }
+
+    Face fourBlockExtension() {
+        return new Face(speedFace(3).destination(), outward());
+    }
+
     boolean wouldLeaveFooting(ClientPlayerEntity player) {
         int ticks = FlatBridge.ticksToFloor(player, ledge().getY() + 2);
         if (ticks != 2 && ticks != 3) return false;

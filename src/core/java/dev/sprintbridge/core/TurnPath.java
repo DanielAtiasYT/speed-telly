@@ -279,13 +279,23 @@ public final class TurnPath {
     }
 
     public void useReboundStroke(double atJump, double incomingRate, double incomingAcceleration, double strokeMix) {
+        useReboundStroke(atJump, incomingRate, incomingAcceleration, strokeMix, false);
+    }
+
+    public void useReboundStroke(double atJump, double incomingRate, double incomingAcceleration, double strokeMix, boolean flowing) {
         jumpFraction = atJump;
-        sourceSlope = Math.min(.5 * atJump, Math.max(0, incomingRate * .5));
+        sourceSlope = Math.min((flowing ? 1 : .5) * atJump, Math.max(0, incomingRate * .5));
         // The impulse is halfway through this path. Convert the derivatives
         // to that half's local time and keep the ramp monotone.
         sourceAcceleration = Math.min(atJump, Math.max(0, incomingAcceleration * .25));
         accelerationSpan = .30 + .065 * strokeMix;
         brakingSpan = .22 - .030 * strokeMix;
+        if (flowing) {
+            // Carry the last placement's angular velocity into the turn, then
+            // brake over a longer part of the approach to the jump heading.
+            accelerationSpan *= .55;
+            brakingSpan *= 1.35;
+        }
         reboundStroke = true;
     }
 

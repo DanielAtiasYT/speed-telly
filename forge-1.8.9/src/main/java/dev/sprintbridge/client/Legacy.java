@@ -19,16 +19,6 @@ import net.minecraftforge.fml.relauncher.ReflectionHelper;
 
 final class Legacy {
     private static final Method USE = ReflectionHelper.findMethod(Minecraft.class,null,new String[]{"rightClickMouse","func_147121_ag"});
-    private static final java.lang.reflect.Field JUMP_TICKS = ReflectionHelper.findField(
-            net.minecraft.entity.EntityLivingBase.class, "jumpTicks", "field_70773_bE");
-
-    static int jumpCooldown(EntityPlayerSP player) {
-        try {
-            return JUMP_TICKS.getInt(player);
-        } catch (IllegalAccessException ex) {
-            throw new IllegalStateException("Could not read the remaining jump cooldown", ex);
-        }
-    }
     static void use(Minecraft mc) {
         try { USE.invoke(mc); } catch (ReflectiveOperationException ex) { throw new IllegalStateException("Minecraft Use input failed",ex); }
     }

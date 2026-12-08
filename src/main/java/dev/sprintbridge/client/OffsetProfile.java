@@ -9,7 +9,7 @@ import java.util.Properties;
 /** Portable preset. Physical units stay here so both game versions use the same scale. */
 final class OffsetProfile {
     enum Axis {
-        EDGE_TRAVEL("Landing target (" + MIN_LANDING + "-" + MAX_LANDING + ")", (MAX_LANDING - MIN_LANDING) / 1000.0), TURN_YAW("Turnout yaw", 0.8), PLACEMENT_YAW("Classic placement yaw", 1.0),
+        EDGE_TRAVEL("Landing target", (MAX_LANDING - MIN_LANDING) / 1000.0), TURN_YAW("Turnout yaw", 0.8), PLACEMENT_YAW("Classic placement yaw", 1.0),
         FLAT_ENTRY("Flat entry yaw", 0.8), FLAT_EXIT("Flat exit yaw", 0.8),
         FORWARD_PITCH("Forward pitch", 1.0), RETURN_PITCH("Return pitch", 0.4),
         FACE("Classic hit height", 0.025), DIP("Final pitch dip", 0.6),
@@ -32,7 +32,7 @@ final class OffsetProfile {
         OPEN_RATE("Run-up look speed", 0.18), FLAT_RATE("Stroke entry speed", 0.15),
         FLAT_CREST("Chained pre-aim timing", 0.015),
         SPEED_RHYTHM("Turn speed variation", 0.040), FLAT_RHYTHM("Turn speed variation", 0.040),
-        GAIN_HEADING("Gain heading", 0.25), GAIN_HEIGHT("Gain contact height", 0.018);
+        GAIN_HEADING("4B final yaw", 0.25), GAIN_HEIGHT("4B final contact height", 0.018);
         boolean flat() {
             switch (this) {
                 case FLAT_RHYTHM: case FLAT_YAW_SPREAD: case OPEN_RATE: case FLAT_RATE: case FLAT_CREST: case START_YAW: case START_PITCH: case START_VAR: case OPEN_TIME: case FLAT_VAR:
@@ -47,6 +47,8 @@ final class OffsetProfile {
         Axis(String label, double range) { this.label = label; this.range = range; }
     }
     static final int MIN_LANDING = 270;
+    // The first slider stop selects the original footprint rule. It is not a coordinate.
+    static final int LEGACY_LANDING = MIN_LANDING - 1;
     static final int MAX_LANDING = 570;
     static final String EXT = ".telly";
     private final int[] levels = new int[Axis.values().length];
@@ -66,13 +68,19 @@ final class OffsetProfile {
     }
     int level(Axis axis) { return levels[axis.ordinal()]; }
     void set(Axis axis, int value) {
-        int min = axis == Axis.EDGE_TRAVEL ? MIN_LANDING : 1;
+        int min = axis == Axis.EDGE_TRAVEL ? LEGACY_LANDING : 1;
         int max = axis == Axis.EDGE_TRAVEL ? MAX_LANDING : 100;
         if (value < min || value > max) throw new IllegalArgumentException(axis.label + " must be " + min + " to " + max);
         levels[axis.ordinal()] = value;
     }
+    boolean usesLegacyLanding() {
+        return enabled && level(Axis.EDGE_TRAVEL) == LEGACY_LANDING;
+    }
+    boolean hasLandingTarget() {
+        return enabled && level(Axis.EDGE_TRAVEL) != LEGACY_LANDING;
+    }
     double delta(Axis axis) {
-        if (axis == Axis.EDGE_TRAVEL) return enabled ? (level(axis) - MIN_LANDING) / 1000.0 : 0;
+        if (axis == Axis.EDGE_TRAVEL) return hasLandingTarget() ? (level(axis) - MIN_LANDING) / 1000.0 : 0;
         if (axis == Axis.START_VAR) return enabled ? axis.range * (level(axis) - 1) / 99.0 : 0;
         int d = level(axis) - 50;
         return enabled ? axis.range * d / (d < 0 ? 49.0 : 50.0) : 0;

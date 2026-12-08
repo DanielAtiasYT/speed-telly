@@ -90,6 +90,18 @@ final class BridgeAim {
         }
     }
 
+    // Four connected supports, climbing once. All rise positions end on
+    // the same block and each use attaches to the preceding confirmed block.
+    Face recoveryFace(int index, int rise) {
+        if (index < rise) return flatFace(index);
+        if (index == rise) return new Face(ledge.offset(outward, rise), EnumFacing.UP);
+        return new Face(ledge.offset(outward, index - 1).up(), outward);
+    }
+
+    Face fourBlockExtension() {
+        return new Face(speedFace(3).destination(), outward());
+    }
+
     boolean wouldLeaveFooting(EntityPlayerSP player) {
         int ticks = FlatBridge.ticksToFloor(player, ledge().getY() + 2);
         if (ticks != 2 && ticks != 3) return false;

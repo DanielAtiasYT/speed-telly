@@ -13,7 +13,7 @@ buildscript {
 
 apply plugin: 'net.minecraftforge.gradle.forge'
 
-version = "1.6.34"
+version = "1.6.36"
 group = "dev.sprintbridge"
 archivesBaseName = "SpeedTelly-Forge-1.8.9"
 
@@ -53,7 +53,7 @@ processResources {
 }
 
 jar {
-    archiveName = "speed-telly-mod-1.6.34+forge1.8.9.jar"
+    archiveName = "speed-telly-mod-1.6.36+forge1.8.9.jar"
     from(project.files('LICENSE', 'NOTICE')) { into 'META-INF' }
     manifest {
         attributes(

@@ -23,10 +23,14 @@ final class OffsetEditor {
         final String label;
         final int min, max;
         Knob(OffsetProfile.Axis axis) {
-            this.axis=axis; label=axis==null ? "Extra last-block turn" : axis==OffsetProfile.Axis.START_VAR ? "Starting aim spread (1 = off)" : axis.label; min=axis==OffsetProfile.Axis.EDGE_TRAVEL ? OffsetProfile.MIN_LANDING : axis==null ? 0 : 1;
+            this.axis=axis; label=axis==null ? "Extra last-block turn" : axis==OffsetProfile.Axis.START_VAR ? "Starting aim spread (1 = off)" : axis.label; min=axis==OffsetProfile.Axis.EDGE_TRAVEL ? OffsetProfile.LEGACY_LANDING : axis==null ? 0 : 1;
             max=axis==OffsetProfile.Axis.EDGE_TRAVEL ? OffsetProfile.MAX_LANDING : 100;
         }
         int get() { return axis==null ? draft.turn : draft.level(axis); }
+        String caption(int value) {
+            return label + "   " + (axis == OffsetProfile.Axis.EDGE_TRAVEL && value == OffsetProfile.LEGACY_LANDING
+                    ? "1.6.28" : Integer.toString(value));
+        }
         void set(int v) { if (axis==null) draft.turn=v; else draft.set(axis,v); }
     }
     private Knob numberAxis;

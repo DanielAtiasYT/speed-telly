@@ -25,8 +25,8 @@ final class OffsetScreen extends Screen implements OffsetLayout.View {
         }).dimensions(x+dx,y+row*step,span,step-2).build());
     }
     @Override public void slider(int row,OffsetEditor.Knob axis) {
-        addDrawableChild(new SliderWidget(x,y+row*step,w,step-2,Text.literal(axis.label+"   "+axis.get()),(axis.get()-axis.min)/(double)(axis.max-axis.min)) {
-            @Override protected void updateMessage() { setMessage(Text.literal(axis.label+"   "+(axis.min+Math.round((axis.max-axis.min)*value)))); }
+        addDrawableChild(new SliderWidget(x,y+row*step,w,step-2,Text.literal(axis.caption(axis.get())),(axis.get()-axis.min)/(double)(axis.max-axis.min)) {
+            @Override protected void updateMessage() { setMessage(Text.literal(axis.caption(axis.min+(int)Math.round((axis.max-axis.min)*value)))); }
             @Override protected void applyValue() { axis.set(axis.min+(int)Math.round((axis.max-axis.min)*value)); }
             @Override public boolean keyPressed(KeyInput key) {
                 int code = key.key();

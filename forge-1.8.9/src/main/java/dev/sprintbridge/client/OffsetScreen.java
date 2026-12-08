@@ -58,7 +58,7 @@ final class OffsetScreen extends GuiScreen implements OffsetLayout.View {
         drawCenteredString(fontRendererObj,fontRendererObj.trimStringToWidth(title,w),width/2,y-13,0xffffff);
         drawCenteredString(fontRendererObj,fontRendererObj.trimStringToWidth(editor.status,w),width/2,y+9*step+3,0xdddddd);
         for(GuiButton btn:buttonList) if(sliders.containsKey(btn.id)) {
-            OffsetEditor.Knob a=sliders.get(btn.id);btn.displayString=a.label+"   "+a.get();
+            OffsetEditor.Knob a=sliders.get(btn.id);btn.displayString=a.caption(a.get());
         }
         super.drawScreen(mx,my,dt);
         for(GuiButton btn:buttonList) if(sliders.containsKey(btn.id)) {
