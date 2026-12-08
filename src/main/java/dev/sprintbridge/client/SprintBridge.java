@@ -143,11 +143,17 @@ public final class SprintBridge implements ClientModInitializer {
     private static double flatTargetCorrection;
     private static double lastFlatStepX, lastFlatStepZ;
     private static long footSampleTick = Long.MIN_VALUE;
-    private static boolean buildingLandingMomentum, classicFromChain;
+    private static boolean buildingLandingMomentum;
+    private static boolean plannedSetup;
+    private static int setupForwardInput;
+    private static long setupTrimTick = Long.MIN_VALUE;
     private static long finalDipStart, finalDipEnd;
     private static boolean earlyFlatContacts, rebuildClassic;
     private static long speedEntryContact;
     private static long pendingEntryStart = -1;
+    private static boolean classicTurnout, releasedTurnout;
+    private static float releaseYawDelta;
+    private static long releaseBlendStart;
     private static float pendingEntryPitch;
     private static boolean tightRebound, reboundDiagonal, reboundAirDiagonal, reboundAirBack, reboundAirSide;
     private static final int ENTRY_TICKS = 3;
@@ -255,8 +261,14 @@ public final class SprintBridge implements ClientModInitializer {
                     pitch += (float)(flatEntryRate * STEP * ticks * u*u*(3-2*u));
                 }
             }
-            applyLook(sweep.active() ? sweep.yawAt(sample) : runner.getYaw(), pitch);
-            if (sweep.active() && sweep.finished(sample)) sweep.clear();
+            float yaw = sweep.active() ? sweep.yawAt(sample) : runner.getYaw();
+            if (sweep.active() && releasedTurnout && releaseYawDelta != 0) {
+                double t = Math.min(1, Math.max(0, (sample - releaseBlendStart) / (2.0 * STEP)));
+                yaw += (float)(releaseYawDelta * t * t * (3 - 2 * t));
+            }
+            applyLook(yaw, pitch);
+            if (sweep.active() && sweep.finished(sample)
+                    && (!releasedTurnout || releaseYawDelta == 0 || sample >= releaseBlendStart + 2L * STEP)) sweep.clear();
         }
         if (pitchArc.active() && pitchArc.finished(sample)) pitchArc.clear();
         if (finalDipStart >= 0 && placed.size() >= 3 && ordinarySpeed && CYCLE.backward() && !returning && !sweep.active()) {
@@ -338,6 +350,14 @@ public final class SprintBridge implements ClientModInitializer {
                 && key != options.rightKey && key != options.sprintKey && key != options.jumpKey) return physical;
         if (!held() || !CYCLE.moving()) return physical;
         Stage stage = CYCLE.stage();
+        if (plannedSetup && stage == Stage.RUN_UP_FLIGHT && !runner.isOnGround()
+                && (key == options.forwardKey || key == options.backKey)) {
+            if (setupTrimTick != clientTick) {
+                setupForwardInput = setupLedge.descendingInput(runner, flatLandingTarget());
+                setupTrimTick = clientTick;
+            }
+            return key == options.forwardKey ? setupForwardInput > 0 : setupForwardInput < 0;
+        }
         if (stage == Stage.RUN_UP || stage == Stage.RUN_UP_TAKEOFF || stage == Stage.RUN_UP_FLIGHT
                 || (openingLedge != null && stage == Stage.BRIDGE_FLIGHT && turnAngle() < 22.5)) {
             return key == options.forwardKey || key == options.sprintKey || (key == options.jumpKey && CYCLE.jump());
@@ -474,7 +494,10 @@ public final class SprintBridge implements ClientModInitializer {
             try { offsets = OffsetProfile.readActive(OFFSET_FILE); }
             catch (IOException ex) { org.apache.logging.log4j.LogManager.getLogger("SpeedTelly").warn("Could not read offset preset", ex); }
         }
-        centeredSelected = readPreference(CLASSIC_STYLE_PREFERENCE, "center");
+        String savedStyle = readPreferenceValue(CLASSIC_STYLE_PREFERENCE);
+        if ("side".equals(savedStyle)) centeredSelected = false;
+        else if ("center".equals(savedStyle)) centeredSelected = true;
+        else centeredSelected = offsets.center;
         String turnAmount = readPreferenceValue(PLACEMENT_TURN_PREFERENCE);
         try {
             placementTurnAmount = Math.clamp(Integer.parseInt(turnAmount), 0, 100);
@@ -652,6 +675,8 @@ public final class SprintBridge implements ClientModInitializer {
         segmentPlacementTurn = false;
         pitchArc.clear();
         sweep.clear();
+        classicTurnout = releasedTurnout = false;
+        releaseYawDelta = 0;
         facingBack = returning = inputReady = false;
         highPoint = null;
         counterNext = false;
@@ -679,6 +704,8 @@ public final class SprintBridge implements ClientModInitializer {
         flatTurnEnd = 0;
         openingLedge = null;
         openingRunwayEnd = setupLedge = null;
+        plannedSetup = false;
+        setupTrimTick = Long.MIN_VALUE;
         openingFlatChain = false;
         runner = null;
         world = null;
@@ -736,6 +763,12 @@ public final class SprintBridge implements ClientModInitializer {
             world = client.world;
             openingRunwayEnd = followLane ? upcoming : null;
             setupLedge = upcoming;
+            plannedSetup = upcoming != null && client.player.getY() >= upcoming.ledge().getY() + 2;
+            // A moving player has already supplied the run-up tick. Test the slab
+            // lip now, before committing another full ground stride past the setup.
+            if (plannedSetup && runner.isSprinting() && runner.getVelocity().dotProduct(upcoming.outward().getDoubleVector()) > .12) {
+                CYCLE.tick(true, 0, false, false, false);
+            }
             forwardYaw = followLane ? laneYaw : initialYaw;
             double variation = offset(START_VAR);
             float startPitch = runner.getPitch() + (float)offset(START_PITCH);
@@ -755,15 +788,23 @@ public final class SprintBridge implements ClientModInitializer {
         // One tap requests one segment. A held modifier is sampled again at each takeoff.
         if (!flatWasHeld && (flatPress || flatHeld)) queuedFlat = true;
         flatWasHeld = flatHeld;
+        if (!mainHeld && !flatHeld && !queuedFlat && returning && classicTurnout && !releasedTurnout) {
+            finishClassicOnAxis();
+        }
         if (CYCLE.stage() == Stage.STOPPED) {
             queuedFlat = false;
             if (!mainHeld) {
+                if (releasedTurnout && sweep.active()) return;
                 clear();
                 return;
             }
         }
         boolean finish = CYCLE.canFinishOnRelease() || (flatJump && CYCLE.stage() == Stage.BRIDGE_TAKEOFF);
         if (!mainHeld && !flatHeld && !finish && !queuedFlat) {
+            if (releasedTurnout && sweep.active()) {
+                CYCLE.stop();
+                return;
+            }
             clear();
             return;
         }
@@ -913,7 +954,7 @@ public final class SprintBridge implements ClientModInitializer {
     }
 
     private static boolean carryingFlatMomentum() {
-        return consecutiveFlat || flats.isPressed() || queuedFlat;
+        return flatLandingTarget() >= .465 || consecutiveFlat || flats.isPressed() || queuedFlat;
     }
 
     static double flatLandingTarget() {
@@ -972,7 +1013,6 @@ public final class SprintBridge implements ClientModInitializer {
         speedStrokeMix = Double.NaN;
         sideAirEnd = approachSideTick = approachBackTick = -1;
         flatJump = opener || flats.isPressed() || queuedFlat;
-        classicFromChain = !flatJump && previousWasFlat && consecutiveFlat;
         openingFlatChain = flatJump && (opener || openingFlatChain);
         consecutiveFlat = previousWasFlat && flatJump && !opener;
         // For input prediction only. Placement still raycasts its actual attachment.
@@ -1065,8 +1105,7 @@ public final class SprintBridge implements ClientModInitializer {
         gainingWithDiagonal = false;
         if (!ordinarySpeed || offset(EDGE_TRAVEL) == 0) landingCorrection = 0;
         if (ordinarySpeed && offset(EDGE_TRAVEL) > 0) {
-            // Leave short or sideways flat exits at the original target. Increase
-            // reach continuously as real ground contacts approach the front edge.
+            // Scale the requested reach with the actual takeoff position.
             double along = runner.getEntityPos().subtract(Vec3d.ofCenter(takeoff)).dotProduct(runner.getRotationVector(0, forwardYaw));
             double remaining = .5 + offsets.level(EDGE_TRAVEL) / 1000.0 - along;
             if (previousWasFlat || Math.abs(remaining) > .08) {
@@ -1074,9 +1113,7 @@ public final class SprintBridge implements ClientModInitializer {
             } else {
                 landingCorrection = Math.max(-.018, Math.min(.018, landingCorrection + .25 * remaining));
             }
-            // A flat can now finish at the same outer edge as a settled Classic.
-            // Forecast that rebound as an edge landing once the feet are already there.
-            if (!previousWasFlat || along > .90) landingReach = reachableLandingExtension(along);
+            landingReach = reachableLandingExtension(along);
             gainingWithDiagonal = !centeredClassic && along < .5 + offsets.level(EDGE_TRAVEL) / 1000.0 - .07;
         }
         if (ordinarySpeed) placementEase = random.nextDouble(.40, .64) + offset(EASE);
@@ -1367,8 +1404,28 @@ public final class SprintBridge implements ClientModInitializer {
         return from + MathHelper.wrapDegrees(target - from);
     }
 
+    // A release can arrive after the fifth click has already started the ordinary
+    // turnout. Blend the remaining yaw onto the bridge axis without restarting it.
+    private static void finishClassicOnAxis() {
+        releasedTurnout = true;
+        pendingEntryStart = -1;
+        if (sweep.active()) {
+            float end = sweep.yaw(1);
+            releaseYawDelta = near(end, forwardYaw) - end;
+            releaseBlendStart = sample;
+        } else {
+            float current = runner.getYaw(), target = near(current, forwardYaw);
+            if (Math.abs(target - current) > .01f) {
+                sweep.begin(sample, 2 * STEP, current, runner.getPitch(), target, runner.getPitch());
+            }
+        }
+    }
+
     private static void turnForward() {
         if (returning) return;
+        classicTurnout = ordinarySpeed && placed.size() == 5 && missStart < 0;
+        releasedTurnout = false;
+        releaseYawDelta = 0;
         // The last use can arrive before this tick polls the modifier. A short tap
         // must select the same destination for the sprint impulse and the next jump.
         if (!flatWasHeld) {
@@ -1538,6 +1595,10 @@ public final class SprintBridge implements ClientModInitializer {
             reboundAirSide = launch.secondAirSide();
             end = forward + returnSign * (float)(launch.yaw() + tail);
             impulseFraction = 1 - tail / Math.max(1, Math.abs(end - current));
+        }
+        if (classicTurnout && !activate.isPressed() && !flats.isPressed() && !queuedFlat) {
+            end = near(end, forwardYaw);
+            releasedTurnout = true;
         }
         beginTurnKeys(false);
         float endPitch = flatJump && !nextIsSpeed ? forwardPitch : runner.getPitch();
@@ -1744,20 +1805,29 @@ public final class SprintBridge implements ClientModInitializer {
                             if (plan == null) sideAirEnd = previousSideEnd;
                         }
                         earlyClassicAfterFlat = plan != null;
-                        if (classicFromChain && plan != null && landingReach > 0
-                                && BridgeAim.CLASSIC_FRONT_EDGE - landingInset - plan.landingAdvance() > .035) {
-                            // The flat ends with a level landing. The first raised landing is
-                            // shorter. Compare the normal entry while we can still keep sprint.
-                            float earlyYaw = speedYaw;
-                            ClassicPlan later = chooseClassicHeading(preferredYaw, false);
-                            if (later != null && later.look().turnTicks() == FIRST_CONTACT_TICKS
-                                    && classicLandingError(later.landingAdvance(), later.launchReserve()) + later.sideCost() + .012
-                                    < classicLandingError(plan.landingAdvance(), plan.launchReserve()) + plan.sideCost()) {
-                                plan = later;
-                                earlyClassicAfterFlat = false;
-                            } else {
-                                speedYaw = earlyYaw;
+                        if (offset(EDGE_TRAVEL) > 0) {
+                            // On the first raised jump the flat's level-flight schedule no longer fits.
+                            // Compare the two existing contact windows and their first airborne input.
+                            float bestYaw = speedYaw;
+                            long bestSideEnd = sideAirEnd;
+                            double best = plan == null ? Double.POSITIVE_INFINITY : postFlatCost(plan);
+                            for (int option = 0; option < 4; option++) {
+                                boolean early = option < 2;
+                                sideAirEnd = (option & 1) == 0 ? -1 : tickSample + STEP;
+                                if (early && sideAirEnd == bestSideEnd && plan != null && earlyClassicAfterFlat) continue;
+                                ClassicPlan candidate = chooseClassicHeading(preferredYaw, early);
+                                if (candidate == null || candidate.look().turnTicks() != (early ? ENTRY_TICKS : FIRST_CONTACT_TICKS)) continue;
+                                double cost = postFlatCost(candidate);
+                                if (cost + .006 < best) {
+                                    best = cost;
+                                    bestYaw = speedYaw;
+                                    bestSideEnd = sideAirEnd;
+                                    earlyClassicAfterFlat = early;
+                                    plan = candidate;
+                                }
                             }
+                            speedYaw = bestYaw;
+                            sideAirEnd = bestSideEnd;
                         }
                     }
                     if (plan == null) plan = chooseClassicHeading(preferredYaw, false);
@@ -1863,21 +1933,32 @@ public final class SprintBridge implements ClientModInitializer {
     }
 
     private record ClassicPlan(SpeedFinish.ClassicLook look, int earlyCoast, int coastDelay, int lateCoast, int brake,
-                               int landingTicks, double launchReserve, double sideCost, double landingAdvance) {}
+                               int landingTicks, double launchReserve, double sideCost, double landingAdvance, double landingSpeed) {}
+
+    private static double postFlatCost(ClassicPlan plan) {
+        // The fixed-heading forecast ends at touchdown. If block five arrives sooner,
+        // one airborne input is spent turning out of placement before the rebound.
+        int turnoutTicks = Math.max(0, plan.landingTicks() - plan.look().dipUntil());
+        return classicLandingError(plan.landingAdvance(), plan.launchReserve(), plan.landingSpeed())
+                + plan.sideCost() + .0196 * turnoutTicks;
+    }
 
     private static ClassicPlan chooseClassicHeading(float preferred, boolean immediate) {
         float bestYaw = preferred;
         ClassicPlan best = null;
         double bestError = Double.POSITIVE_INFINITY;
         double variation = .5 + 2.8 * (firstFaceFraction - .5);
+        float previousYaw = Float.NaN;
         int firstOffset = immediate ? 17 : 11;
         for (int step = 0; 2 * step <= firstOffset + 8; step++) {
             int offset = centeredClassic ? (step % 2 == 0 ? -step : step + 1) : firstOffset - 2 * step;
             speedYaw = ordinaryPlacementHeading(preferred + returnSign * (float)(offset + variation));
+            if (speedYaw == previousYaw) continue;
+            previousYaw = speedYaw;
             ClassicPlan fit = planClassic(immediate);
             if (fit == null || immediate && fit.launchReserve() < -.115) continue;
             double error = buildingLandingMomentum && landingReach == 0 ? -fit.launchReserve()
-                    : classicLandingError(fit.landingAdvance(), fit.launchReserve()) + fit.sideCost();
+                    : classicLandingError(fit.landingAdvance(), fit.launchReserve(), fit.landingSpeed()) + fit.sideCost();
             if (error < bestError) {
                 best = fit;
                 bestError = error;
@@ -1893,12 +1974,16 @@ public final class SprintBridge implements ClientModInitializer {
         return planClassic(false);
     }
 
-    private static double classicLandingError(double advance, double launchReserve) {
+    private static double classicLandingError(double advance, double launchReserve, double landingSpeed) {
         // The final click turns the player slightly forward before touchdown.
         double target = BridgeAim.CLASSIC_FRONT_EDGE - landingInset - .003;
         double limit = BridgeAim.CLASSIC_FRONT_EDGE + .5 * runner.getWidth() - MIN_FOOT_OVERLAP;
         limit += landingReach;
-        return Math.abs(advance - target) + 6 * Math.max(0, advance - limit)
+        // On the first raised jump, prefer a supported landing that retains
+        // forward speed for the next impulse as well as reaching the requested edge.
+        double carryPenalty = classicAfterFlat && offset(EDGE_TRAVEL) > 0
+                ? 11.2 * Math.max(0, .264 - landingSpeed) : 0;
+        return carryPenalty + Math.abs(advance - target) + 6 * Math.max(0, advance - limit)
                 + 4 * Math.max(0, -.10 - launchReserve);
     }
 
@@ -1914,7 +1999,7 @@ public final class SprintBridge implements ClientModInitializer {
         int lastInput = ordinarySpeed && !buildingLandingMomentum ? 8 : 4;
         // A first-tick coast gives up sprint acceleration for the rest of the entry.
         // On a fast flat exit, also try coasting for one later pre-placement tick.
-        int delayedCoasts = classicFromChain && landingReach > 0 ? entryTicks - 2 : 0;
+        int delayedCoasts = classicAfterFlat && landingReach > 0 ? entryTicks - 2 : 0;
         for (int input = -oldBrake; input <= lastInput + delayedCoasts; input++) {
             int coastDelay = Math.max(0, input - lastInput);
             int brake = Math.max(0, -input);
@@ -1936,20 +2021,21 @@ public final class SprintBridge implements ClientModInitializer {
             // end of the flight if the last placement has already finished.
             if (centeredClassic && lateCoast > 0 && look.dipUntil() > model.ticksToLanding() - lateCoast) continue;
             double advance = model.landingAdvance();
-            double launchMargin = advance - 3.5 + 4 * (model.forwardSpeedAtLanding() - .255);
+            double landingSpeed = model.forwardSpeedAtLanding();
+            double launchMargin = advance - BridgeAim.CLASSIC_FRONT_EDGE + 4 * (landingSpeed - .255);
             double sideCost = ordinarySpeed ? model.sideExitCost(returnSign, centeredClassic) : 0;
             double error = timingCost;
             if (landingReach > 0 && !model.hasLandingFooting()) error += 40;
             if (ordinarySpeed) {
-                error += classicLandingError(advance, launchMargin) + sideCost + .002 * (earlyCoast + lateCoast);
-                error += 10 * Math.max(0, .245 - model.forwardSpeedAtLanding());
+                error += classicLandingError(advance, launchMargin, landingSpeed) + sideCost + .002 * (earlyCoast + lateCoast);
+                error += 10 * Math.max(0, .245 - landingSpeed);
                 if (buildingLandingMomentum)
                     error += 4 * Math.max(0, .14 - launchMargin) + (classicAfterFlat && landingReach == 0 ? 8 : .012) * earlyCoast;
                 error += .75 * Math.max(0, look.dipUntil() - (model.ticksToLanding() - 1));
             } else error += Math.abs(advance - 3.58) + .012 * earlyCoast;
             if (error < bestError) {
                 bestError = error;
-                best = new ClassicPlan(look, earlyCoast, coastDelay, lateCoast, brake, model.ticksToLanding(), launchMargin, sideCost, advance);
+                best = new ClassicPlan(look, earlyCoast, coastDelay, lateCoast, brake, model.ticksToLanding(), launchMargin, sideCost, advance, landingSpeed);
             }
         }
         return best;

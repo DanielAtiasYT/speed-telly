@@ -107,23 +107,29 @@ final class SpeedFinish {
         boolean supported = touchdown > 0 && (supports(bodies[touchdown-1], aim.speedFace(2).destination())
                 || capLast && supports(bodies[touchdown-1], aim.speedFace(3).destination()));
         int limit = touchdown + (allowLanding && supported ? 1 : 0);
+        int firstTick = entryTicks == 0 ? 2 : entryTicks - 1;
+        int earliestTick = entryTicks == 0 ? 0 : firstTick;
+        if (limit - earliestTick < order.length) return null;
         Window[][] windows = new Window[order.length][limit];
         for (int index = 0; index < order.length; index++) {
             var face = aim.speedFace(order[index]);
             Box block = new Box(face.destination());
-            for (int tick = index; tick < limit; tick++) {
+            // Reserve a different tick for every earlier and later placement.
+            boolean reachable = false;
+            int lastTick = limit - (order.length - index);
+            for (int tick = earliestTick + index; tick <= lastTick; tick++) {
                 if (tick == touchdown && index != order.length - 1) continue;
                 if ((entryTicks > 0 ? bodies[tick].expand(.035, 0, .035) : bodies[tick]).intersects(block)) continue;
                 Window fit = entryTicks > 0
                         ? window(aim, face, eyes[tick], heading, reach, .045, .06)
                         : window(face, eyes[tick]);
                 windows[index][tick] = fit;
+                if (fit != null) reachable = true;
             }
+            if (!reachable) return null;
         }
         // Plan the high sight and the final dip together. The first four real
         // contacts share one angle. The last samples a slightly steeper ray.
-        int firstTick = entryTicks == 0 ? 2 : entryTicks - 1;
-        int earliestTick = entryTicks == 0 ? 0 : firstTick;
         for (int first = firstTick; first >= earliestTick; first--) {
             for (int end = first + 4; end < limit; end++) {
                 Window last = windows[4][end];

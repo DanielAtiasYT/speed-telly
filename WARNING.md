@@ -6,4 +6,4 @@ use this mod at ur own risk. as far as the law allows, neither i (DanielAtias) n
 
 pls don't livestream with the mod. **do NOT make videos with it without giving credit in the description or the pinned comment.** something like “i used Speed Telly Mod by DanielAtias” works.
 
-in 1.6.31, **Up Arrow** is the anti-streamer protection. just don't press it and the credits screen stays closed. on Forge, **Esc** or **Back** takes u back to the game. on Fabric, **Shift + Esc** takes u back. if u click the Fabric **Return to title**, the one-minute countdown starts.
+in 1.6.32, **Up Arrow** is the anti-streamer protection. just don't press it and the credits screen stays closed. on Forge, **Esc** or **Back** takes u back to the game. on Fabric, **Shift + Esc** takes u back. if u click the Fabric **Return to title**, the one-minute countdown starts.

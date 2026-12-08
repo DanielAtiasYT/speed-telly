@@ -43,7 +43,7 @@ final class OffsetLayout {
                 v.slider(2+i,axes.get(e.page*OffsetEditor.ROWS+i));
             v.button(0,7,third,"Import file",e::openDownloads);
             v.button(third+4,7,third,"Export file",e::export);
-            v.button(2*(third+4),7,width-2*(third+4),"Reset to default",()->e.choose(e.draft.center));
+            v.button(2*(third+4),7,width-2*(third+4),"Reset to default",()->e.choose(true));
             v.button(0,8,half,"Cancel",v::close);
             v.button(half+4,8,half,"Apply",()->{e.apply();v.close();});
         }

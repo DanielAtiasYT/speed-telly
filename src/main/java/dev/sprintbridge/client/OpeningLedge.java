@@ -62,7 +62,7 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
         }
         for (double distance = 0.25; distance <= 10.0; distance += 0.25) {
             Vec3d sample = origin.add(direction.multiply(distance));
-            Surface next = supportAt(world, player, sample, last);
+            Surface next = supportAt(world, player, sample, last, 1.001);
             if (next == null) return along(last.block(), player, direction);
             last = next;
         }
@@ -95,7 +95,10 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
         // Jumping into the side edge here leaves too little forward speed on the next landing.
         if (levelRunway && edge - player.getEntityPos().dotProduct(normal) > 2
                 && Math.abs(lane) > .26 && lane * launch.dotProduct(cross) > .025) return false;
-        if ((lowerSlab || levelRunway) && player.isSprinting()) {
+        // A slab above a descending runway gives the setup jump more time in the air.
+        // Aim the setup at the final full block using its actual top.
+        boolean lowerFullBlock = !partial(world, player, ledge) && player.getY() > ledge.getY() + 1.001;
+        if ((lowerSlab || levelRunway || lowerFullBlock) && player.isSprinting()) {
             if (edge - player.getEntityPos().dotProduct(normal) > 5) return false;
             int steps = poweredStepsToJump(player, approachYaw, rise, groundInput, friction, lowerSlab);
             if (steps >= 0) return steps == 0;
@@ -143,6 +146,7 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
         Vec3d origin = player.getEntityPos().subtract(Vec3d.ofCenter(ledge));
         double flatTarget = SprintBridge.flatLandingTarget();
         boolean edgeStart = !lowerSlab && flatTarget > .465;
+        boolean descending = player.getY() > floor + .001;
         double best = Double.POSITIVE_INFINITY;
         int bestSteps = -1;
         Vec3d position = origin, velocity = player.getVelocity();
@@ -154,9 +158,19 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
             double touchdownSpeed = launch.dotProduct(along) * drag * retention + .02548 * .91 * carry * forward.dotProduct(along);
             double beforeTouchdown = touchdown - touchdownSpeed / .91;
             double side = Math.abs(landing.dotProduct(cross));
-            // Vanilla tests vertical contact before the final horizontal step.
-            // An earlier supported jump is preferable to sprinting off an unsupported one.
-            if (touchdown >= (lowerSlab ? .435 : -.08) && beforeTouchdown < halfWidth - .006 && side <= .60) {
+            if (edgeStart && descending && side <= .55 && touchdown >= -.08 && beforeTouchdown < halfWidth + 1.1) {
+                // A stride that overshoots under continuous W can still reach the
+                // requested flat if the setup jump sheds some speed early enough.
+                double firstEdge = position.add(launch).dotProduct(along) - .5;
+                double firstSpeed = launch.dotProduct(along) * drag;
+                SetupInputs plan = new SetupInputs(flight - 1, firstEdge, firstSpeed, flatTarget, halfWidth - .005);
+                plan.solve();
+                double cost = plan.best + .12 * side + .002 * steps;
+                if (cost < best) {
+                    best = cost;
+                    bestSteps = steps;
+                }
+            } else if (!(edgeStart && descending) && touchdown >= (lowerSlab ? .435 : -.08) && beforeTouchdown < halfWidth - .006 && side <= .60) {
                 double goal = edgeStart ? flatTarget - 6.4 * (touchdownSpeed - .258) : (lowerSlab ? .55 : .465);
                 double cost = Math.abs(touchdown - goal) + .12 * side + .002 * steps;
                 if (cost < best) {
@@ -169,6 +183,88 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
             velocity = step.multiply(drag);
         }
         return bestSteps;
+    }
+
+    // On a descending setup, select inputs for the landing on block four.
+    // An early backward input on a short runway leaves time to sprint again.
+    int descendingInput(ClientPlayerEntity player, double target) {
+        Vec3d along = outward.getDoubleVector();
+        double height = player.getY(), gravity = player.getFinalGravity();
+        Vec3d velocity = player.getVelocity();
+        double rise = velocity.y, speed = velocity.dotProduct(along);
+        double edge = player.getEntityPos().subtract(Vec3d.ofCenter(ledge)).dotProduct(along) - .5;
+        int ticks = 0;
+        do {
+            height += rise;
+            rise = (rise - gravity) * .98;
+            ticks++;
+        } while (ticks < 40 && height > ledge.getY() + 1);
+        if (ticks < 2) return 1;
+        double support = player.getWidth() * .5 - .005;
+        double requested = Double.isFinite(target) ? Math.max(.465, target) : .465;
+        SetupInputs plan = new SetupInputs(ticks, edge, speed, requested, support);
+        plan.solve();
+        return plan.firstInput;
+    }
+
+    private static final class SetupInputs {
+        final int ticks;
+        final double edge, speed, target, support;
+        double best = Double.POSITIVE_INFINITY;
+        int firstInput = 1;
+
+        SetupInputs(int ticks, double edge, double speed, double target, double support) {
+            this.ticks = ticks;
+            this.edge = edge;
+            this.speed = speed;
+            this.target = target;
+            this.support = support;
+        }
+
+        void solve() {
+            for (int back = 0; back <= Math.min(6, ticks - 2); back++) {
+                consider(back, -1, 0, -1, 0);
+                // After the initial brake, leave the last input powered. Two separated
+                // key changes can reach a landing between adjacent whole-tick choices.
+                for (int first = back; first < ticks - 1; first++) {
+                    for (int firstKey = -1; firstKey <= 0; firstKey++) {
+                        consider(back, first, firstKey, -1, 0);
+                        for (int second = first + 1; second < ticks - 1; second++) {
+                            consider(back, first, firstKey, second, -1);
+                            consider(back, first, firstKey, second, 0);
+                        }
+                    }
+                }
+            }
+        }
+
+        void consider(int brakeTicks, int first, int firstKey, int second, int secondKey) {
+            double position = edge, velocity = speed;
+            for (int tick = 0; tick < ticks; tick++) {
+                int key = 1;
+                if (tick < brakeTicks) key = -1;
+                else if (tick == first) key = firstKey;
+                else if (tick == second) key = secondKey;
+                double acceleration = key > 0 ? .02548 : .0196;
+                velocity += key * acceleration;
+                position += velocity;
+                velocity *= .91;
+            }
+            double cost = setupCost(position, velocity, target, support);
+            if (cost < best) {
+                best = cost;
+                firstInput = brakeTicks > 0 ? -1 : first == 0 ? firstKey : 1;
+            }
+        }
+    }
+
+    private static double setupCost(double edge, double speed, double target, double support) {
+        double previous = edge - speed / .91;
+        // Propagate the launch velocity through ground drag and eleven airborne
+        // moves. A low exit speed shortens the next jump even from the same spot.
+        double flatEdge = edge + 4.92 * (speed - .259);
+        return Math.abs(flatEdge - target) + 36 * Math.max(0, previous - support)
+                + 1.8 * Math.max(0, .259 - speed);
     }
 
     boolean readyOnLanding(ClientWorld world, ClientPlayerEntity player, BlockPos footing) {
@@ -240,6 +336,10 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
     }
 
     static Surface supportAt(ClientWorld world, ClientPlayerEntity player, Vec3d sample, Surface from) {
+        return supportAt(world, player, sample, from, .601);
+    }
+
+    private static Surface supportAt(ClientWorld world, ClientPlayerEntity player, Vec3d sample, Surface from, double maxDrop) {
         BlockPos cell = BlockPos.ofFloored(sample.x, from.block().getY(), sample.z);
         Surface best = null;
         for (int dy = -1; dy <= 1; dy++) {
@@ -249,7 +349,7 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
                 double top = candidate.getY() + box.maxY;
                 double x = sample.x - candidate.getX(), z = sample.z - candidate.getZ();
                 if (x < box.minX || x > box.maxX || z < box.minZ || z > box.maxZ
-                        || Math.abs(top - from.height()) > 0.601 || (best != null && top <= best.height())) continue;
+                        || top > from.height() + .601 || top < from.height() - maxDrop || (best != null && top <= best.height())) continue;
                 // At a tread boundary, sample just inside this surface. A box centered
                 // on the seam would also collide with the neighboring, higher tread.
                 double px = candidate.getX() + MathHelper.clamp(x, box.minX + 0.002, box.maxX - 0.002);

@@ -93,7 +93,7 @@ final class ClassicRebound {
         // Carry landing velocity into the score. A short landing followed by a slow
         // launch can miss the raised center even when the current five blocks fit.
         double forwardCost = 2 * Math.abs(z + 4 * (vz - .25) - 3.60);
-        if (Double.isFinite(inset) && (centered || takeoffSide >= .14)) {
+        if (Double.isFinite(inset) && (centered || takeoffSide >= .14 || inset < -.36)) {
             // The final one or two air inputs can trim an overshoot. A short launch
             // cannot add those same centimeters back once the fifth block is down.
             double shortfall = BridgeAim.CLASSIC_FRONT_EDGE - inset - z;

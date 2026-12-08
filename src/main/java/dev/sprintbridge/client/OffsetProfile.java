@@ -50,7 +50,7 @@ final class OffsetProfile {
     static final int MAX_LANDING = 556;
     static final String EXT = ".telly";
     private final int[] levels = new int[Axis.values().length];
-    boolean enabled = true, center;
+    boolean enabled = true, center = true;
     int turn = 100;
 
     OffsetProfile() {
