@@ -1212,6 +1212,9 @@ public final class SprintBridge {
         leavingGain = !flatJump && !gainHeld && (usedGain || leavingGain);
         usedGain = !flatJump && gainHeld;
         if (usedGain) {
+            // Gain uses its own takeoff heading. Discard the previous Classic's
+            // rebound keys before movement is sampled on this or later gain jumps.
+            tightRebound = false;
             // Straddle the packed heading boundary in the selected direction.
             float packedYaw = Math.round(forwardYaw / PACKED_ANGLE) * PACKED_ANGLE;
             packedYaw += returnSign * (float)offset(GAIN_HEADING);
