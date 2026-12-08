@@ -7,6 +7,8 @@ public final class TurnKeys {
     private int sector;
     private int direction;
     private long due;
+    private int timingOffset;
+    public void setTimingOffset(int samples) { timingOffset = samples; }
 
     public void begin(long now, boolean toPlacement, double currentAngle) {
         sector = Math.max(0, Math.min(4, (int) Math.round(currentAngle / 45)));
@@ -15,7 +17,7 @@ public final class TurnKeys {
     }
 
     private void schedule(long now) {
-        due = now + ThreadLocalRandom.current().nextInt(400, 801);
+        due = now + timingOffset + ThreadLocalRandom.current().nextInt(400, 801);
     }
 
     public void update(long now, double angle) {

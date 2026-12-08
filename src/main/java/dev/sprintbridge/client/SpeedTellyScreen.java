@@ -36,8 +36,7 @@ public final class SpeedTellyScreen extends Screen {
         int half = (full - 4) / 2;
         option(x, top + 51, half, () -> "Place turn: " + (SprintBridge.settings().turnRight() ? "Right" : "Left"),
                 SprintBridge::toggleTurnDirection);
-        option(x + half + 4, top + 51, half, () -> Text.translatable(SprintBridge.settings().centered()
-                        ? "sprintbridge.style.center" : "sprintbridge.style.side").getString(), SprintBridge::toggleClassicStyle);
+        option(x + half + 4, top + 51, half, () -> "Offsets: " + (SprintBridge.settings().centered() ? "Center" : "Side"), () -> client.setScreen(new OffsetScreen(this)));
         option(x, top + 74, full, () -> Text.translatable(SprintBridge.settings().changeBlocks()
                         ? "sprintbridge.blocks_changer.on" : "sprintbridge.blocks_changer.off").getString(), SprintBridge::toggleBlockStacks);
         option(x, top + 97, full, () -> Text.translatable(SprintBridge.missQueued()

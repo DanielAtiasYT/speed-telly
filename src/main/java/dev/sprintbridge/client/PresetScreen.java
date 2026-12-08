@@ -70,7 +70,7 @@ final class PresetScreen extends Screen {
         String input = name.getText().strip();
         try {
             if (changeName) book.rename(selection, input);
-            else book.save(input, SprintBridge.settings());
+            else book.save(input, SprintBridge.presetSnapshot());
             selection = input;
             status = changeName ? "Renamed" : "Saved";
         } catch (IOException e) {

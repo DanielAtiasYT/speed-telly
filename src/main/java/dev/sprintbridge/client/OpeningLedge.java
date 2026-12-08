@@ -134,9 +134,11 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
         // Includes the sprint impulse and ground acceleration on the takeoff tick.
         Vec3d jumpInput = player.getRotationVector(0, player.getYaw()).multiply(.2 + acceleration);
         Vec3d origin = player.getEntityPos().subtract(Vec3d.ofCenter(ledge));
+        double flatTarget = SprintBridge.flatLandingTarget();
+        boolean edgeStart = !lowerSlab && flatTarget > .465;
+        double best = Double.POSITIVE_INFINITY;
+        RunUpStep first = null;
         for (int steps = 0, alternatives = 1; steps <= 4; steps++, alternatives *= 3) {
-            double best = Double.POSITIVE_INFINITY;
-            RunUpStep first = null;
             for (int keys = 0; keys < alternatives; keys++) {
                 Vec3d pos = origin, velocity = player.getVelocity();
                 int sequence = keys;
@@ -155,7 +157,10 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
                 double max = player.getWidth() * .5 + finalSpeed / .91 - (lowerSlab ? .006 : .04);
                 double side = landing.dotProduct(cross);
                 if (overhang < min || overhang > max || Math.abs(side) > .43) continue;
-                double cost = Math.abs(overhang - (lowerSlab ? .55 : .465)) + Math.abs(side) * .45;
+                // A powered flat carries extra takeoff speed through the flight.
+                // Choose the nearest reachable launch point and keep the last runway contact.
+                double goal = edgeStart ? flatTarget - 6 * (finalSpeed - .258) : (lowerSlab ? .55 : .465);
+                double cost = Math.abs(overhang - goal) + Math.abs(side) * (edgeStart ? .16 : .45) + steps * .006;
                 if (Math.abs(side) > .15 && (side > 0) == placeRight) cost += .5;
                 if (cost >= best) continue;
                 best = cost;
@@ -165,9 +170,9 @@ record OpeningLedge(BlockPos ledge, Direction outward) {
                     default -> RunUpStep.FORWARD;
                 };
             }
-            if (first != null) return first;
+            if (first != null && !edgeStart) return first;
         }
-        return null;
+        return first;
     }
 
     boolean readyOnLanding(ClientWorld world, ClientPlayerEntity player, BlockPos footing) {

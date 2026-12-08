@@ -1,12 +1,12 @@
 # Speed Telly Mod
 
-hey its DanielAtias. i made this telly bridge mod for fabric 1.21.11 so u can do speed tellies and 4b flats by holding one key.
+hey its DanielAtias. i made this telly bridge mod for Fabric 1.21.11 and Forge 1.8.9 so u can do speed tellies and 4b flats by holding one key.
 
 by default u hold **B** to start with a 4b flat and go into speeds. if u wanna do more flats just hold **N** while bridging. **Right Shift** opens the settings so u can set it up how u like.
 
 before u play, read the [warning](WARNING.md). if u wanna share the mod or make a fork, here's [how the credits and terms work](TERMS.md).
 
-grab the [signed 1.6.28 release](https://github.com/DanielAtiasYT/speed-telly/releases/tag/v1.6.28) or the [original 1.5.4 archive](https://github.com/DanielAtiasYT/speed-telly/releases/tag/v1.5.4). new public versions start at 1.6.28.
+grab the [signed 1.6.29 release](https://github.com/DanielAtiasYT/speed-telly/releases/tag/v1.6.29) or the [original 1.5.4 archive](https://github.com/DanielAtiasYT/speed-telly/releases/tag/v1.5.4). new public versions start at 1.6.28.
 
 | Credits | |
 | --- | --- |
@@ -14,24 +14,31 @@ grab the [signed 1.6.28 release](https://github.com/DanielAtiasYT/speed-telly/re
 | Playtester | GriGlow |
 | Security guardian | aliaggah |
 
-## Install 1.6.28
+## Install 1.6.29
 
-Use Java 21, Minecraft 1.21.11, Fabric Loader 0.18.6 and Fabric API 0.141.3+1.21.11 (the tested versions). Put the release JAR in the instance’s `mods` folder. If you already have Speed Telly installed, replace its existing JAR so the instance contains one copy of the mod.
+Use the release JAR for your loader. Replace the previous Speed Telly JAR in that instance’s `mods` folder and restart Minecraft.
+
+| Game | Loader and runtime | Download |
+| --- | --- | --- |
+| Minecraft 1.21.11 | Fabric Loader 0.18.6, Fabric API 0.141.3+1.21.11, Java 21 | [Fabric JAR](https://github.com/DanielAtiasYT/speed-telly/releases/download/v1.6.29/speed-telly-mod-1.6.29%2Bmc1.21.11.jar) |
+| Minecraft 1.8.9 | Forge 11.15.1.2318, Java 8 | [Forge JAR](https://github.com/DanielAtiasYT/speed-telly/releases/download/v1.6.29/speed-telly-mod-1.6.29%2Bforge1.8.9.jar) |
+
+Open **Offsets** in the mod menu to load Side or Center, adjust speeds and flats, or export a `.telly` preset for a friend on either loader. The landing target runs from **270 to 531** and starts at **531**. Both tabs edit the same target. The number measures thousandths of a block in the direction of travel relative to the end of the support block. A sprinting run-up can bring the first 4BF closer to the target. The exact landing depends on your takeoff.
 
 ## Controls
 
 The default main key is **B**. **Right Shift** opens Speed Telly settings. Use Minecraft’s Controls screen to rebind the gameplay keys.
 
-During gameplay, press **Up Arrow** to read the full-screen English and Brazilian Portuguese credits. Press **Shift + Esc** to resume playing. The only button, **Return to title**, starts a one-minute countdown and then leaves the world. Once started, the countdown runs to completion. Up Arrow works normally in other screens, including chat.
+During gameplay, press **Up Arrow** to read the full-screen English and Brazilian Portuguese credits. On Forge, **Esc** or **Back** returns to the game. On Fabric, **Shift + Esc** resumes play. On Fabric, **Return to title** starts a one-minute countdown and then leaves the world. Once started, the countdown runs to completion. Up Arrow works normally in other screens, including chat.
 
 ## Build from source
 
-Install a JDK 21 and run the Gradle wrapper in the directory containing `build.gradle`. The first build needs internet access to obtain the build tools and game dependencies.
+For Forge, follow the [Java 8 build instructions](forge-1.8.9/README.md). For Fabric, install a JDK 21 and run the Gradle wrapper in the directory containing `build.gradle`. The first build needs internet access to obtain the build tools and game dependencies.
 
 - Windows PowerShell: `.\gradlew.bat build`
 - Linux or macOS: `./gradlew build`
 
-The mod is written to `build/libs/speed-telly-mod-1.6.28.jar`. The repository includes the credit artwork and its public signature, so building from source requires no release credentials. To regenerate the artwork from the notice text and font, install Python and Pillow and run `python art/generate.py`. Changing the artwork changes its signed digest.
+The mod is written to `build/libs/speed-telly-mod-1.6.29.jar`. The repository includes the credit artwork and its public signature, so building from source requires no release credentials. To regenerate the artwork from the notice text and font, install Python and Pillow and run `python art/generate.py`. Changing the artwork changes its signed digest.
 
 ## Verify DanielAtias’s release
 
@@ -44,7 +51,7 @@ Compare the SHA-256 fingerprint of the release certificate with the one publishe
 On Windows, verify the downloaded JAR against the signed release record:
 
 ```powershell
-.\verification\Verify-SpeedTelly.ps1 .\speed-telly-mod-1.6.28+mc1.21.11.jar
+.\verification\Verify-SpeedTelly.ps1 .\speed-telly-mod-1.6.29+mc1.21.11.jar
 ```
 
 On a system with OpenSSL and a JDK, verify the certificate fingerprint, the signed record and the JAR:
@@ -52,12 +59,12 @@ On a system with OpenSSL and a JDK, verify the certificate fingerprint, the sign
 ```sh
 openssl x509 -inform DER -in verification/DanielAtias.cer -noout -fingerprint -sha256
 openssl x509 -inform DER -in verification/DanielAtias.cer -pubkey -noout > release-public.pem
-openssl dgst -sha256 -verify release-public.pem -signature verification/1.6.28.sig verification/1.6.28.json
-openssl dgst -sha256 speed-telly-mod-1.6.28+mc1.21.11.jar
-jarsigner -verify speed-telly-mod-1.6.28+mc1.21.11.jar
+openssl dgst -sha256 -verify release-public.pem -signature verification/1.6.29-fabric.sig verification/1.6.29-fabric.json
+openssl dgst -sha256 speed-telly-mod-1.6.29+mc1.21.11.jar
+jarsigner -verify speed-telly-mod-1.6.29+mc1.21.11.jar
 ```
 
-Compare the JAR digest with the `sha256` field in the verified JSON. The `baseSha256` field identifies the earlier 1.6.28 build this release was made from. You can also verify the downloaded source ZIP and JAR against the release’s detached signature on `SHA256SUMS.txt` with `openssl dgst -sha256 -verify release-public.pem -signature SHA256SUMS.sig SHA256SUMS.txt`, then compare their digests with the listed values.
+Compare the JAR digest with the `sha256` field in the verified JSON. For the Forge JAR use the `1.6.29-forge` record and signature instead. You can also verify the downloaded source ZIP and JAR against the release’s detached signature on `SHA256SUMS.txt` with `openssl dgst -sha256 -verify release-public.pem -signature SHA256SUMS.sig SHA256SUMS.txt`, then compare their digests with the listed values.
 
 ## License and attribution
 

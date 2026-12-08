@@ -101,8 +101,13 @@ final class ClassicRebound {
                     + 2 * Math.abs(shortfall);
         }
         double lateralError = x + 1.4 * vx - sideTarget;
+        if (Double.isFinite(inset) && inset < -.30 && !centered) {
+            // Build the side lane before extending the landing. A fast jump straight
+            // out of the lane makes the first placement face unreachable.
+            forwardCost += Math.min(1, (-inset - .30) * 5) * 6 * Math.abs(lateralError);
+        }
         return forwardCost + 12 * Math.max(0, .26 - vz) + (centered ? 7 : 2.3) * Math.abs(lateralError) + rayPenalty + capClearancePenalty
-                + 6 * Math.max(0, 3.45 - z) + 5 * Math.max(0, z - 3.76)
+                + 6 * Math.max(0, 3.45 - z) + 5 * Math.max(0, z - 3.76 - (Double.isFinite(inset) ? Math.max(0, -.30 - inset) : 0))
                 + 3 * Math.max(0, Math.abs(x) - .58) + .0015 * (yaw + 24);
     }
 

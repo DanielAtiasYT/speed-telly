@@ -42,6 +42,8 @@ public final class TurnPath {
 
     public void begin(long sample, int duration, float fromYaw, float fromPitch, float toYaw, float toPitch,
                       double incomingYawSpeed, double peakTime, double pitchBow) {
+        rhythm = 0;
+        openingPitchArc = 0;
         openingReturn = false;
         pitchCrestTime = 0;
         openingLead = 0;
@@ -102,6 +104,7 @@ public final class TurnPath {
 
     private double openingProgress(long sample) {
         double t = Math.max(0, Math.min(1, (sample - start - openingLead) / (double)(length - openingLead)));
+        t = strokeTime(t);
         return sweepSpeed ? sweepProgress(t) : t*t*t*(10 + t*(6*t - 15));
     }
 
@@ -161,8 +164,28 @@ public final class TurnPath {
                     back, tangent * (1 - pitchCrestTime), 0);
         }
         if (!openingReturn) return pitch(progress(sample));
-        return pitch(openingProgress(sample)) + (float)(entryPitchRate * tangentWeight(sample));
+        double t = Math.max(0, Math.min(1, (sample - start) / (double)length));
+        double arch = 4 * t * (1 - t);
+        return pitch(openingProgress(sample)) + (float)(entryPitchRate * tangentWeight(sample) + openingPitchArc * arch * arch);
     }
+
+    private double rhythm;
+
+    public void setRhythm(double amount) {
+        rhythm = Math.max(-.10, Math.min(.10, amount));
+    }
+
+    // Preserve the first two derivatives at contact. Split at the rebound impulse
+    // so the heading at the jump is also independent of this timing adjustment.
+    private double strokeTime(double t) {
+        if (rhythm == 0 || t <= 0 || t >= 1) return t;
+        double u = reboundStroke ? (t < .5 ? 2 * t : 2 * t - 1) : t;
+        double arc = 4 * u * (1 - u);
+        return t + rhythm * arc * arc * arc * (reboundStroke ? .5 : 1);
+    }
+
+    private double openingPitchArc;
+    public void setOpeningPitchArc(double degrees) { openingPitchArc = degrees; }
 
     public void clear() { length = 0; }
     public void useEvenSpeed() { useEvenSpeed(0.22); }
@@ -325,6 +348,7 @@ public final class TurnPath {
 
     public double progress(long sample) {
         double t = Math.max(0, Math.min(1, (sample - start) / (double) length));
+        t = strokeTime(t);
         if (reboundStroke) {
             double tail = 1 - jumpFraction, atImpulse = 2.1 * tail;
             return t <= .5 ? beforeImpulse(2*t, atImpulse)

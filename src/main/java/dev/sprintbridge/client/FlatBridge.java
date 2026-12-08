@@ -61,10 +61,19 @@ final class FlatBridge {
         return 21;
     }
 
-    boolean wouldOvershoot(ClientPlayerEntity player, int ticks) {
+    private static double landingCost(double atTouchdown, double beforeTouchdown, double target, double limit) {
+        return Math.abs(atTouchdown - target) + 16 * Math.max(0, beforeTouchdown - limit);
+    }
+
+    boolean wouldOvershoot(ClientPlayerEntity player, int ticks, double target, boolean consecutive) {
         Vec3d position = player.getEyePos(), velocity = player.getVelocity();
+        Vec3d beforeLanding = position;
         for (int t = ticks; t > 0; t--) {
-            double acceleration = t > 4 || t == 1 ? 0.02548 : 0.0196;
+            if (t == 1) beforeLanding = position;
+            // At the start of the placement turn W gives way to strafe/back.
+            // Forecast the shorter sprint window before deciding to release W.
+            boolean sprint = Double.isFinite(target) ? t > 7 : t > 4 || t == 1;
+            double acceleration = sprint ? .02548 : .0196;
             Vec3d step = velocity.subtract(aim.back().multiply(acceleration));
             position = position.add(step);
             velocity = step.multiply(0.91);
@@ -72,7 +81,34 @@ final class FlatBridge {
         Vec3d front = Vec3d.ofCenter(block(4)).add(aim.outward().getDoubleVector().multiply(0.5));
         // Let the feet approach the edge, keeping a strip of the footprint on the block.
         double safeOverhang = player.getWidth() / 2.0 - .07;
-        return position.subtract(front).dotProduct(aim.outward().getDoubleVector()) > safeOverhang;
+        double powered = position.subtract(front).dotProduct(aim.outward().getDoubleVector());
+        if (!Double.isFinite(target)) return powered > safeOverhang;
+        double overlapLimit = player.getWidth() * .5 - .013;
+        if (consecutive) {
+            double preceding = beforeLanding.subtract(front).dotProduct(aim.outward().getDoubleVector());
+            double best = landingCost(powered, preceding, target, overlapLimit);
+            boolean releaseNow = false;
+            // On the touchdown move the support check has already happened. A release
+            // then costs takeoff speed on the following flat without improving support.
+            for (int remaining = 2; remaining <= ticks; remaining++) {
+                // Compare a coast now to a smaller one later; early release also drops sprint.
+                double input = remaining > 7 ? .02548 : .0196;
+                double loss = input * (1 - Math.pow(.91, remaining)) / .09;
+                double previousLoss = remaining == 1 ? 0 : (loss - input) / .91;
+                double cost = landingCost(powered - loss, preceding - previousLoss, target, overlapLimit)
+                        + (remaining > 7 ? .025 : .001) + (remaining == 2 ? .014 : 0);
+                if (cost < best) {
+                    best = cost;
+                    releaseNow = remaining == ticks;
+                }
+            }
+            return releaseNow;
+        }
+        if (beforeLanding.subtract(front).dotProduct(aim.outward().getDoubleVector()) > overlapLimit) return true;
+        // Withholding one air input affects every remaining move. Coast only
+        // when it brings the expected landing closer to the selected coordinate.
+        double coastDistance = .02548 * (1 - Math.pow(.91, ticks)) / (1 - .91);
+        return powered - target > .5 * coastDistance;
     }
 
 }

@@ -53,6 +53,17 @@ final class SpeedFinish {
         }
     }
 
+    // The last horizontal step follows the vertical collision in vanilla.
+    // Check both axes on the touchdown block using the preceding footprint.
+    boolean hasLandingFooting() {
+        if (touchdown == 0) return true;
+        Box body = bodies[touchdown - 1];
+        BlockPos cap = aim.speedFace(3).destination();
+        double x = Math.min(body.maxX, cap.getX()+1) - Math.max(body.minX, cap.getX());
+        double z = Math.min(body.maxZ, cap.getZ()+1) - Math.max(body.minZ, cap.getZ());
+        return x > .018 && z > .018;
+    }
+
     double landingAdvance() {
         return bodies[touchdown].getCenter().subtract(Vec3d.ofCenter(aim.ledge())).dotProduct(aim.outward().getDoubleVector());
     }
