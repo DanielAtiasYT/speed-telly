@@ -55,7 +55,7 @@ final class OffsetScreen extends GuiScreen implements OffsetLayout.View {
     }
     @Override public void drawScreen(int mx,int my,float dt) {
         drawDefaultBackground();drawRect(x-5,y-17,x+w+5,y+step*9+19,0xff17171a);
-        String title=editor.browsing?"Import · "+(editor.folder==null?"Drives":editor.folder):"Offsets · "+(editor.draft.center?"Center":"Side")+" · Click a slider to type";
+        String title = editor.title();
         drawCenteredString(fontRendererObj,fontRendererObj.trimStringToWidth(title,w),width/2,y-13,0xffffff);
         drawCenteredString(fontRendererObj,fontRendererObj.trimStringToWidth(editor.status,w),width/2,y+9*step+3,0xdddddd);
         for(GuiButton btn:buttonList) if(sliders.containsKey(btn.id)) {

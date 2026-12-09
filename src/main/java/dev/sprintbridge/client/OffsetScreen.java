@@ -43,7 +43,7 @@ final class OffsetScreen extends Screen implements OffsetLayout.View {
     }
     @Override public void render(DrawContext ctx,int mx,int my,float dt) {
         MenuArt.rounded(ctx,x-5,y-17,w+10,step*9+36,5,0xff17171a);
-        String title=editor.browsing?"Import · "+(editor.folder==null?"Drives":editor.folder):"Offsets · "+(editor.draft.center?"Center":"Side")+" · Click a slider to type";
+        String title = editor.title();
         ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(title,w),width/2,y-13,0xffffffff);
         ctx.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(editor.status,w),width/2,y+9*step+3,0xffdddddd);
         super.render(ctx,mx,my,dt);

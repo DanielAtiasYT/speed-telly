@@ -36,8 +36,20 @@ final class OffsetLayout {
             v.button(0,0,third,"Side preset",()->e.choose(false));
             v.button(third+4,0,third,"Center preset",()->e.choose(true));
             v.button(2*(third+4),0,width-2*(third+4),"Offsets: "+(e.draft.enabled?"On":"Off"),()->e.draft.enabled=!e.draft.enabled);
-            v.button(0,1,half,e.flat?"Speeds":"[Speeds]",()->{e.flat=false;e.page=0;});
-            v.button(half+4,1,half,e.flat?"[4BF]":"4BF",()->{e.flat=true;e.page=0;});
+            OffsetProfile.Group[] groups = OffsetProfile.Group.values();
+            // Leave more room for long tab names at small GUI scales.
+            int[] units = {0, 57, 96, 163, 220, 273, 306};
+            for (int i = 0; i < groups.length; i++) {
+                OffsetProfile.Group group = groups[i];
+                int left = units[i] * (width + 4) / units[groups.length];
+                int right = units[i+1] * (width + 4) / units[groups.length] - 4;
+                String label = e.group == group ? "[" + group.label + "]" : group.label;
+                v.button(left, 1, right - left, label, () -> {
+                    e.group = group;
+                    e.page = 0;
+                    e.status = "";
+                });
+            }
             List<OffsetEditor.Knob> axes=e.axes();
             for(int i=0;i<OffsetEditor.ROWS && e.page*OffsetEditor.ROWS+i<axes.size();i++)
                 v.slider(2+i,axes.get(e.page*OffsetEditor.ROWS+i));

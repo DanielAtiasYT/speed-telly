@@ -8,7 +8,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.common.MinecraftForge;
 import org.lwjgl.input.Keyboard;
 
-@Mod(modid="sprintbridge", name="Speed Telly", version="1.6.37", clientSideOnly=true, acceptableRemoteVersions="*")
+@Mod(modid="sprintbridge", name="Speed Telly", version="1.7.7", clientSideOnly=true, acceptableRemoteVersions="*")
 public final class SpeedTellyForge {
     @SubscribeEvent public void creditsKey(net.minecraftforge.fml.common.gameevent.InputEvent.KeyInputEvent event) {
         Minecraft mc=Minecraft.getMinecraft();

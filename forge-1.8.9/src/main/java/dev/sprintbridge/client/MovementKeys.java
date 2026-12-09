@@ -35,6 +35,27 @@ final class MovementKeys {
         }
     }
 
+    // A roof placed during runTick can unlock the jump after LWJGL's
+    // keyboard queue has already drained. Deliver the normal down event
+    // and make its level visible to the imminent movement sample too.
+    static void landingTap(Minecraft mc) {
+        update(mc);
+        int code=mc.gameSettings.keyBindJump.getKeyCode();
+        if (Boolean.TRUE.equals(owned.get(code)) && !mc.gameSettings.keyBindJump.isKeyDown())
+            KeyBinding.setKeyBindState(code,true);
+    }
+
+    // A key-up can arrive after tick START but before the player moves.
+    // Relinquish only a synthetic down that we still own.
+    static void releaseFinishTap(Minecraft mc) {
+        int code=mc.gameSettings.keyBindJump.getKeyCode();
+        if (!Boolean.TRUE.equals(owned.get(code))) return;
+        owned.remove(code);
+        boolean manual=hardwareDown(code);
+        if (!manual) emit(code,false);
+        KeyBinding.setKeyBindState(code,manual);
+    }
+
     static void update(Minecraft mc) {
         boolean controlling = SprintBridge.controlsMovement() && Display.isCreated()
                 && mc.inGameHasFocus && mc.currentScreen == null && Display.isActive();

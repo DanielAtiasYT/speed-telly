@@ -11,29 +11,48 @@ import java.util.stream.Stream;
 final class OffsetEditor {
     static final int ROWS = 4;
     OffsetProfile draft = SprintBridge.currentOffsets();
-    boolean flat, browsing;
+    OffsetProfile.Group group = OffsetProfile.Group.SPEED;
+    boolean browsing;
     int page;
     String status = "";
     Path folder;
     List<Path> entries = Collections.emptyList();
     final Path downloads = Paths.get(System.getProperty("user.home"), "Downloads");
 
+    String title() {
+        if (browsing) return "Import · " + (folder == null ? "Drives" : folder);
+        String style = draft.center ? "Center" : "Side";
+        if (group == OffsetProfile.Group.CLUTCH || group == OffsetProfile.Group.HH) return group.label + " offsets · Click a slider to type";
+        if (group.centered()) return "Speeds: " + style + "  ·  " + group.label + ": Center";
+        return "Offsets · " + style + " · Click a slider to type";
+    }
+
     final class Knob {
+        final OffsetProfile.Group section = group;
         final OffsetProfile.Axis axis;
         final String label;
         final int min, max;
         Knob(OffsetProfile.Axis axis) {
-            this.axis=axis; label=axis==null ? "Extra last-block turn" : axis==OffsetProfile.Axis.START_VAR ? "Starting aim spread (1 = off)" : axis.label; min=axis==OffsetProfile.Axis.EDGE_TRAVEL ? OffsetProfile.LEGACY_LANDING : axis==null || axis==OffsetProfile.Axis.RELEASE_SPREAD ? 0 : 1;
-            max=axis==OffsetProfile.Axis.EDGE_TRAVEL ? OffsetProfile.MAX_LANDING : axis==OffsetProfile.Axis.RELEASE_SPREAD ? 99 : 100;
+            this.axis = axis;
+            if (axis == null) label = "Extra last-block turn";
+            else if (axis == OffsetProfile.Axis.START_VAR) label = "Starting aim spread (1 = off)";
+            else label = axis.label;
+            min = axis == null ? 0 : axis.minimum();
+            max = axis == null ? 100 : axis.maximum();
         }
-        int get() { return axis==null ? draft.turn : draft.level(axis); }
+        int get() {
+            return axis == null ? draft.turn(section) : draft.level(section, axis);
+        }
         String caption(int value) {
             if (axis == OffsetProfile.Axis.RELEASE_SPREAD)
                 return label + "   ±" + value / 10 + "." + value % 10 + "°";
             return label + "   " + (axis == OffsetProfile.Axis.EDGE_TRAVEL && value == OffsetProfile.LEGACY_LANDING
                     ? "1.6.28" : Integer.toString(value));
         }
-        void set(int v) { if (axis==null) draft.turn=v; else draft.set(axis,v); }
+        void set(int value) {
+            if (axis == null) draft.setTurn(section, value);
+            else draft.set(section, axis, value);
+        }
     }
     private Knob numberAxis;
     private int typedNumber;
@@ -73,8 +92,8 @@ final class OffsetEditor {
     }
     List<Knob> axes() {
         List<Knob> list = new ArrayList<>();
-        if (!flat) list.add(new Knob(null));
-        for (OffsetProfile.Axis a : OffsetProfile.Axis.values()) if (a.flat() == flat || a == OffsetProfile.Axis.EDGE_TRAVEL) list.add(new Knob(a));
+        if (group != OffsetProfile.Group.FLAT && group != OffsetProfile.Group.CLUTCH && group != OffsetProfile.Group.HH) list.add(new Knob(null));
+        for (OffsetProfile.Axis a : OffsetProfile.Axis.values()) if (group.shows(a)) list.add(new Knob(a));
         return list;
     }
     int pages() {

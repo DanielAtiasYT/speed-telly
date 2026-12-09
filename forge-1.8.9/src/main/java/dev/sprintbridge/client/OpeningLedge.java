@@ -59,11 +59,22 @@ final class OpeningLedge {
         return !world.getBlockState(pos).getBlock().isFullCube();
     }
 
+    private static final double CARPET_HEIGHT = 1.0 / 16;
+
+    private static boolean carpet(WorldClient world, BlockPos pos) {
+        return world.getBlockState(pos).getBlock() instanceof net.minecraft.block.BlockCarpet;
+    }
+
+    // Carpet changes the feet height, but the bridge attaches to the side of its support.
+    static BlockPos launchBase(WorldClient world, BlockPos footing) {
+        return carpet(world, footing) ? footing.down() : footing;
+    }
+
     // Check the visible runway before claiming the player's keys. A longer runway is
     // checked again at takeoff, when its actual supporting block is known.
     static OpeningLedge upcoming(WorldClient world, EntityPlayerSP player, float approachYaw) {
         BlockPos footing = support(player).orElseGet(() -> stepping(player));
-        Surface last = new Surface(footing, player.posY);
+        Surface last = new Surface(launchBase(world, footing), player.posY);
         Vec3d direction = rotation(0, approachYaw);
         Vec3d origin = getEntityPos(player);
         if (Math.abs(direction.x) < 1e-5) {
@@ -133,7 +144,10 @@ final class OpeningLedge {
         double rise = 0.42F
                 * 1 + jumpBoost(player);
         boolean lowerSlab = bottomSlab(world, ledge);
-        boolean levelRunway = !partial(world, player, ledge) && Math.abs(player.posY - ledge.getY() - 1) < .001;
+        // A one-carpet height change still uses the flat run-up. The descending
+        // solver assumes in-air braking that is only enabled for a real drop.
+        double ledgeTop = ledge.getY() + (lowerSlab ? .5 : 1) + (carpet(world, ledge.up()) ? CARPET_HEIGHT : 0);
+        boolean levelRunway = !partial(world, player, ledge) && Math.abs(player.posY - ledgeTop) <= CARPET_HEIGHT + .001;
         Vec3d cross = new Vec3d(normal.z, 0, -normal.x);
         double lane = getEntityPos(player).subtract(Vec3d.ofCenter(ledge)).dotProduct(cross);
         // At an outside corner, keep walking forward while the view aligns with the runway.
@@ -142,10 +156,10 @@ final class OpeningLedge {
                 && Math.abs(lane) > .26 && lane * launch.dotProduct(cross) > .025) return false;
         // A slab above a descending runway gives the setup jump more time in the air.
         // Aim the setup at the final full block using its actual top.
-        boolean lowerFullBlock = !partial(world, player, ledge) && player.posY > ledge.getY() + 1.001;
+        boolean lowerFullBlock = !partial(world, player, ledge) && player.posY > ledgeTop + CARPET_HEIGHT + .001;
         if ((lowerSlab || levelRunway || lowerFullBlock) && player.isSprinting()) {
             if (edge - getEntityPos(player).dotProduct(normal) > 5) return false;
-            int steps = poweredStepsToJump(player, approachYaw, rise, groundInput, friction, lowerSlab);
+            int steps = poweredStepsToJump(player, approachYaw, rise, groundInput, friction, lowerSlab, ledgeTop);
             if (steps >= 0) return steps == 0;
         }
         Vec3d velocity = getVelocity(player).multiply(1, 0, 1)
@@ -171,13 +185,13 @@ final class OpeningLedge {
     // Fit the setup jump to the runway. A high edge target favors a fast touchdown
     // on the last tile so the following flat can use its natural sprint impulse.
     private int poweredStepsToJump(EntityPlayerSP player, float yaw, double rise, double acceleration,
-                                   double friction, boolean lowerSlab) {
+                                   double friction, boolean lowerSlab, double floor) {
         Vec3d forward = rotation(0, yaw);
         Vec3d along = unit(outward), cross = new Vec3d(-along.z, 0, along.x);
         Vec3d poweredStep = forward.multiply(acceleration);
         double drag = friction * .91, gravity = .08;
         int flight = 0;
-        double y = player.posY, floor = ledge.getY() + (lowerSlab ? .5 : 1);
+        double y = player.posY;
         do {
             y += rise;
             rise = (rise - gravity) * .98;
@@ -191,7 +205,7 @@ final class OpeningLedge {
         Vec3d origin = getEntityPos(player).subtract(Vec3d.ofCenter(ledge));
         double flatTarget = SprintBridge.flatLandingTarget();
         boolean edgeStart = !lowerSlab && flatTarget > .465;
-        boolean descending = player.posY > floor + .001;
+        boolean descending = player.posY > floor + CARPET_HEIGHT + .001;
         double best = Double.POSITIVE_INFINITY;
         int bestSteps = -1;
         Vec3d position = origin, velocity = getVelocity(player);
@@ -465,7 +479,7 @@ final class OpeningLedge {
                 double pz = candidate.getZ() + Legacy.clamp(z, box.minZ + 0.002, box.maxZ - 0.002);
                 Box headroom = new Box(px - 0.001, top + 0.001, pz - 0.001,
                         px + 0.001, top + player.height, pz + 0.001);
-                if (world.getCollidingBoundingBoxes(player,headroom).isEmpty()) best = new Surface(candidate, top);
+                if (world.getCollidingBoundingBoxes(player,headroom).isEmpty()) best = new Surface(launchBase(world, candidate), top);
             }
         }
         return best;
