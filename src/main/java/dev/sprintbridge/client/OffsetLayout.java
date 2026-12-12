@@ -33,12 +33,17 @@ final class OffsetLayout {
             }
             v.button(0,8,width,"Back to offsets",()->{ e.browsing=false; e.page=0; });
         } else {
-            v.button(0,0,third,"Side preset",()->e.choose(false));
-            v.button(third+4,0,third,"Center preset",()->e.choose(true));
+            if (e.group == OffsetProfile.Group.FIVE) {
+                v.button(0,0,2*third+4,"Gain key opens with 5BF: " + (e.draft.fiveFlat ? "On" : "Off"),
+                        () -> e.draft.fiveFlat = !e.draft.fiveFlat);
+            } else {
+                v.button(0,0,third,"Side preset",()->e.choose(false));
+                v.button(third+4,0,third,"Center preset",()->e.choose(true));
+            }
             v.button(2*(third+4),0,width-2*(third+4),"Offsets: "+(e.draft.enabled?"On":"Off"),()->e.draft.enabled=!e.draft.enabled);
             OffsetProfile.Group[] groups = OffsetProfile.Group.values();
             // Leave more room for long tab names at small GUI scales.
-            int[] units = {0, 57, 96, 163, 220, 273, 306};
+            int[] units = {0, 53, 90, 127, 192, 247, 296, 328};
             for (int i = 0; i < groups.length; i++) {
                 OffsetProfile.Group group = groups[i];
                 int left = units[i] * (width + 4) / units[groups.length];

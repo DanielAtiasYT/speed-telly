@@ -234,6 +234,7 @@ final class ClutchFinish {
                 strokeTick=0;
                 stroke=new FinishStroke(yaw,pitch,.5+noise(.04),noise(.22));
                 stroke.add(3,axisYaw(),(float)(-3+noise(1.1)));
+                stroke.returnFromRoof();
             }
             aiming=strokeTick<3;
             if (ground && along+.299>=face && !underRoof()) {

@@ -68,7 +68,7 @@ final class OffsetProfile {
     static final int MAX_LANDING = 570;
     static final String EXT = ".telly";
     enum Group {
-        SPEED("Speeds"), FLAT("4BF"), FOUR("4B speed"), BUILDUP("Buildup"), CLUTCH("Clutch"), HH("HH");
+        SPEED("Speeds"), FLAT("4BF"), FIVE("5BF"), FOUR("4B speed"), BUILDUP("Buildup"), CLUTCH("Clutch"), HH("HH");
 
         final String label;
         Group(String label) { this.label = label; }
@@ -79,9 +79,10 @@ final class OffsetProfile {
             if (this == CLUTCH) return axis.name().startsWith("CLUTCH_");
             if (this == HH) return axis.name().startsWith("HH_");
             if (axis.finish()) return false;
+            if (this == FIVE && (axis == Axis.FLAT_CREST || axis == Axis.FLAT_LANE)) return false;
             if (axis == Axis.EDGE_TRAVEL) return true;
-            if (axis.flat()) return this == FLAT;
-            if (this == FLAT) return false;
+            if (axis.flat()) return this == FLAT || this == FIVE;
+            if (this == FLAT || this == FIVE) return false;
             if (axis == Axis.GAIN_HEADING || axis == Axis.GAIN_HEIGHT) return this == FOUR;
             if (axis == Axis.LANE && centered()) return false;
             // The six-block extension has its own yaw and contact height.
@@ -94,7 +95,8 @@ final class OffsetProfile {
     private static final Group[] SEPARATE_GROUPS = {Group.FOUR, Group.BUILDUP};
     private final int[] levels = new int[Axis.values().length];
     private final int[] four = new int[levels.length], buildup = new int[levels.length];
-    boolean enabled = true, center = true;
+    private final int[] five = new int[levels.length];
+    boolean enabled = true, center = true, fiveFlat = true;
     int turn = 100;
     private int fourTurn = 100, buildupTurn = 100;
 
@@ -107,6 +109,7 @@ final class OffsetProfile {
     }
 
     private void inheritSpeedValues() {
+        System.arraycopy(levels, 0, five, 0, levels.length);
         System.arraycopy(levels, 0, four, 0, levels.length);
         System.arraycopy(levels, 0, buildup, 0, levels.length);
         fourTurn = buildupTurn = turn;
@@ -117,6 +120,8 @@ final class OffsetProfile {
         System.arraycopy(levels, 0, p.levels, 0, levels.length);
         System.arraycopy(four, 0, p.four, 0, levels.length);
         System.arraycopy(buildup, 0, p.buildup, 0, levels.length);
+        System.arraycopy(five, 0, p.five, 0, levels.length);
+        p.fiveFlat = fiveFlat;
         p.center = center;
         p.enabled = enabled;
         p.turn = turn;
@@ -139,6 +144,7 @@ final class OffsetProfile {
     }
 
     private int[] values(Group group) {
+        if (group == Group.FIVE) return five;
         if (group == Group.FOUR) return four;
         if (group == Group.BUILDUP) return buildup;
         return levels;
@@ -185,6 +191,10 @@ final class OffsetProfile {
                 if (group.shows(axis)) s.append(prefix).append(axis.name()).append('=').append(level(group, axis)).append('\n');
             }
         }
+        s.append("fiveFlat=").append(fiveFlat).append('\n');
+        for (Axis axis : Axis.values()) {
+            if (Group.FIVE.shows(axis)) s.append("FIVE.").append(axis.name()).append('=').append(level(Group.FIVE, axis)).append('\n');
+        }
         return s.toString();
     }
     static OffsetProfile decode(String text) throws IOException {
@@ -225,6 +235,15 @@ final class OffsetProfile {
                 if ((p.level(Axis.EDGE_TRAVEL) == 500 || p.level(Axis.EDGE_TRAVEL) == MIN_LANDING) && Arrays.equals(p.levels, previousStock.levels)) p.set(Axis.EDGE_TRAVEL, MAX_LANDING);
             }
             p.inheritSpeedValues();
+            // Older v4 profiles inherit their flat settings until customized.
+            String enableFive = data.getProperty("fiveFlat", "true");
+            if (!enableFive.equals("true") && !enableFive.equals("false")) throw new IllegalArgumentException();
+            p.fiveFlat = Boolean.parseBoolean(enableFive);
+            for (Axis a : Axis.values()) {
+                String key = "FIVE." + a.name();
+                if (Group.FIVE.shows(a) && data.containsKey(key))
+                    p.set(Group.FIVE, a, Integer.parseInt(data.getProperty(key)));
+            }
             if (separate) {
                 for (Group group : SEPARATE_GROUPS) {
                     String prefix = group.name() + ".";

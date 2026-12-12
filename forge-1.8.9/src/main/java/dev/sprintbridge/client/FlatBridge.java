@@ -23,15 +23,12 @@ final class FlatBridge {
     BlockPos block(int index) { return aim.ledge().offset(aim.outward(), index); }
 
     static boolean canReachFive(EntityPlayerSP player, OpeningLedge ledge) {
-        return fiveAdvance(player, ledge, false) >= 4.85;
+        // Upper bound before the placement turn. The fitted stroke checks
+        // again with the real approach speed before committing any clicks.
+        return fiveAdvance(player, ledge) - 4.5 >= FlatStrokePlanner.FIVE_FLAT_THRESHOLD;
     }
 
-    static int fiveEntryDelay(EntityPlayerSP player, OpeningLedge ledge) {
-        double clearance = fiveAdvance(player, ledge, true) - 4.5;
-        return Legacy.clamp((int)Math.ceil((.10 - clearance) / .04), 0, 3);
-    }
-
-    private static double fiveAdvance(EntityPlayerSP player, OpeningLedge ledge, boolean beforeLanding) {
+    private static double fiveAdvance(EntityPlayerSP player, OpeningLedge ledge) {
         Vec3d outward = unit(ledge.outward());
         Vec3d facing = rotation(0, player.rotationYaw);
         Vec3d start = getEntityPos(player).subtract(Vec3d.ofCenter(ledge.ledge()));
@@ -47,9 +44,8 @@ final class FlatBridge {
         double rise = (0.42 - 0.08) * 0.98;
         double floor = ledge.ledge().getY() + 1;
         for (int tick = 2; tick <= 20; tick++) {
-            move = velocity.add(outward.multiply(tick <= 3 ? 0.02548 : 0.0196));
+            move = velocity.add(outward.multiply(tick <= 7 ? 0.02548 : 0.0196));
             feet += rise;
-            if (beforeLanding && rise <= 0 && feet <= floor) break;
             travel = travel.add(move);
             if (rise <= 0 && feet <= floor) break;
             velocity = move.multiply(0.91);
@@ -112,6 +108,10 @@ final class FlatBridge {
     }
 
     boolean wouldOvershoot(EntityPlayerSP player, int ticks, double target, boolean consecutive) {
+        return wouldOvershoot(player, ticks, target, consecutive, 4);
+    }
+
+    boolean wouldOvershoot(EntityPlayerSP player, int ticks, double target, boolean consecutive, int blocks) {
         Vec3d position = getEyePos(player), velocity = getVelocity(player);
         Vec3d beforeLanding = position;
         for (int t = ticks; t > 0; t--) {
@@ -124,7 +124,7 @@ final class FlatBridge {
             position = position.add(step);
             velocity = step.multiply(0.91);
         }
-        Vec3d front = Vec3d.ofCenter(block(4)).add(unit(aim.outward()).multiply(0.5));
+        Vec3d front = Vec3d.ofCenter(block(blocks)).add(unit(aim.outward()).multiply(0.5));
         // Let the feet approach the edge, keeping a strip of the footprint on the block.
         double safeOverhang = player.width / 2.0 - .07;
         double powered = position.subtract(front).dotProduct(unit(aim.outward()));

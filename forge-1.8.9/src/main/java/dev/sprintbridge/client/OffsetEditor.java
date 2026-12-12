@@ -20,11 +20,13 @@ final class OffsetEditor {
     final Path downloads = Paths.get(System.getProperty("user.home"), "Downloads");
 
     String title() {
-        if (browsing) return "Import · " + (folder == null ? "Drives" : folder);
+        if (browsing) return "Import Â· " + (folder == null ? "Drives" : folder);
+        if (group == OffsetProfile.Group.FIVE) return "5BF · 1.10s · Hold Gain before start · .450+";
+        if (group == OffsetProfile.Group.FLAT) return "4BF · 1.05s · Click a slider to type";
         String style = draft.center ? "Center" : "Side";
-        if (group == OffsetProfile.Group.CLUTCH || group == OffsetProfile.Group.HH) return group.label + " offsets · Click a slider to type";
-        if (group.centered()) return "Speeds: " + style + "  ·  " + group.label + ": Center";
-        return "Offsets · " + style + " · Click a slider to type";
+        if (group == OffsetProfile.Group.CLUTCH || group == OffsetProfile.Group.HH) return group.label + " offsets Â· Click a slider to type";
+        if (group.centered()) return "Speeds: " + style + "  Â·  " + group.label + ": Center";
+        return "Offsets Â· " + style + " Â· Click a slider to type";
     }
 
     final class Knob {
@@ -45,7 +47,7 @@ final class OffsetEditor {
         }
         String caption(int value) {
             if (axis == OffsetProfile.Axis.RELEASE_SPREAD)
-                return label + "   ±" + value / 10 + "." + value % 10 + "°";
+                return label + "   Â±" + value / 10 + "." + value % 10 + "Â°";
             return label + "   " + (axis == OffsetProfile.Axis.EDGE_TRAVEL && value == OffsetProfile.LEGACY_LANDING
                     ? "1.6.28" : Integer.toString(value));
         }
@@ -92,7 +94,7 @@ final class OffsetEditor {
     }
     List<Knob> axes() {
         List<Knob> list = new ArrayList<>();
-        if (group != OffsetProfile.Group.FLAT && group != OffsetProfile.Group.CLUTCH && group != OffsetProfile.Group.HH) list.add(new Knob(null));
+        if (group != OffsetProfile.Group.FLAT && group != OffsetProfile.Group.FIVE && group != OffsetProfile.Group.CLUTCH && group != OffsetProfile.Group.HH) list.add(new Knob(null));
         for (OffsetProfile.Axis a : OffsetProfile.Axis.values()) if (group.shows(a)) list.add(new Knob(a));
         return list;
     }

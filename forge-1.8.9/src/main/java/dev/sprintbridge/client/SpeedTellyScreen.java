@@ -159,7 +159,7 @@ final class SpeedTellyScreen extends GuiScreen {
             buttonList.get(2).displayString = "Block Stack Switcher: " + (s.changeBlocks() ? "On" : "Off");
             buttonList.get(3).displayString = SprintBridge.missQueued() ? "Next jump: miss queued" : "Queue one miss";
             drawCenteredString(fontRendererObj, "Last speed: " + SprintBridge.lastSpeed(), width / 2, top + 20, 0xeeeeee);
-            String opener = "Last 4BF: " + SprintBridge.lastOpener();
+            String opener = "Last opener: " + SprintBridge.lastOpener();
             boolean clipped = fontRendererObj.getStringWidth(opener) > wide;
             String shown = clipped ? fontRendererObj.trimStringToWidth(opener, wide - fontRendererObj.getStringWidth("...")) + "..." : opener;
             drawCenteredString(fontRendererObj, shown, width / 2, top + 32, 0xeeeeee);
@@ -185,7 +185,7 @@ final class SpeedTellyScreen extends GuiScreen {
         if (field != null) field.drawTextBox();
         super.drawScreen(x, y, partial);
         if (page == 0 && x >= left && x < left + wide && y >= top + 31 && y < top + 42) {
-            String opener = "Last 4BF: " + SprintBridge.lastOpener();
+            String opener = "Last opener: " + SprintBridge.lastOpener();
             if (fontRendererObj.getStringWidth(opener) > wide)
                 drawHoveringText(fontRendererObj.listFormattedStringToWidth(opener, Math.min(wide, 180)), x, y);
         }

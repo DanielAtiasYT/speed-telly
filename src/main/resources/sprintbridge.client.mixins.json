@@ -11,6 +11,7 @@
     "FrameLimitMixin",
     "MouseButtonAccessor",
     "MouseMixin",
+    "ServerJoinMixin",
     "UseKeyMixin"
   ],
   "injectors": {

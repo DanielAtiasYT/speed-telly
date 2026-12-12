@@ -13,6 +13,7 @@ import net.minecraft.util.math.Vec3d;
 final class FlatStrokePlanner {
     private static final int STEP = TurnPath.SAMPLES_PER_TICK;
     private static final int HORIZON = 7;
+    static final double FIVE_FLAT_THRESHOLD = .450;
     private static final float[] BIASES = {-0.85f, -0.60f, -0.35f, 0, 0.35f, 0.60f, 0.85f};
     private record Window(float low, float high) {
         double margin(float angle) {
@@ -29,6 +30,7 @@ final class FlatStrokePlanner {
                          boolean fastOpening) {
         FlatLine guide = blocks == 5 ? planStroke(player, aim, start, firstMove, endYaw, bow, first,
                 clicks.copy(), classicOpening, blocks, fastOpening, null) : null;
+        if (blocks == 5 && guide == null) return null;
         return planStroke(player, aim, start, firstMove, endYaw, bow, first, clicks, classicOpening,
                 blocks, fastOpening, guide);
     }
@@ -63,6 +65,11 @@ final class FlatStrokePlanner {
             boolean supported = eye.subtract(penultimateEdge).dotProduct(outward) < player.getWidth() / 2;
             supportNeeded[tick] = supportNeeded[tick-1];
             if (move.y <= 0 && feet + move.y <= floor) {
+                // For 5BF the penultimate edge is precisely the usual 4BF
+                // finish. Measure travel on the bridge axis in either direction.
+                if (blocks == 5 && tick <= landingTick && guide != null
+                        && eye.add(move).subtract(penultimateEdge).dotProduct(outward) < FIVE_FLAT_THRESHOLD)
+                    return null;
                 if (tick <= landingTick && first == 0 && blocks == 4) {
                     // On the inner part of block four the final face moves rapidly below the eye.
                     shortLanding = eye.add(move).subtract(penultimateEdge).dotProduct(outward) < .96;
@@ -128,7 +135,13 @@ final class FlatStrokePlanner {
             FlatLine early = beforeRebound(arc, initial, faces, supportNeeded, landingTick, start, firstMove, first, clicks);
             if (early != null) return early;
         }
-        if (blocks == 5 || fastOpening) {
+        if (blocks == 5) {
+            // Five different movement samples, with the fifth still in the
+            // air. This moves the first contact one tick ahead of the 4BF.
+            return spacedOpening(arc, initial, faces, supportNeeded, landingTick,
+                    start, firstMove, clicks, false, landingTick - 1, landingTick - 5);
+        }
+        if (fastOpening) {
             FlatLine beforeLanding = spacedOpening(arc, initial, faces, supportNeeded, landingTick, start, firstMove, clicks, fastOpening, landingTick - 1);
             if (beforeLanding != null) return beforeLanding;
             return spacedOpening(arc, initial, faces, supportNeeded, landingTick, start, firstMove, clicks, fastOpening, landingTick);
@@ -330,7 +343,7 @@ final class FlatStrokePlanner {
                                           int landingTick, long start, long firstMove, ClickCadence clicks,
                                           boolean fast, int lastTick, int requiredFirst) {
         int blocks = faces.length;
-        int latestFirst = blocks == 5 ? landingTick - (fast ? 5 : 6) : landingTick - 1;
+        int latestFirst = landingTick - 1;
         lastTick = Math.min(HORIZON, lastTick);
         latestFirst = Math.min(latestFirst, lastTick - (blocks - 1));
         FlatLine chosenLine = null;

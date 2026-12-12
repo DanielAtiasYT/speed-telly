@@ -108,6 +108,13 @@ final class SpeedFinish {
             this.skipCap = skipCap;
         }
 
+        double peakDip() {
+            double rate = 0;
+            for (int i = 1; i < pitch.length; i++)
+                rate = Math.max(rate, (pitch[i] - pitch[i - 1]) / (ticks[i] - ticks[i - 1]));
+            return rate;
+        }
+
         private int contactIndex(int placed) {
             return skipCap && !capLast && placed >= 3 ? placed + 1 : placed;
         }
@@ -146,7 +153,7 @@ final class SpeedFinish {
 
     // Landing on the sixth block can leave the player inside the space for the
     // next raised center. Find five separate, reachable contacts for that Classic.
-    Recovery recovery(int first, boolean quickRebound) {
+    Recovery recovery(int first, boolean quickRebound, boolean fiveRecovery) {
         if (touchdown < first + 3 || touchdown > 12) return null;
         Recovery best = null;
         double bestCost = Double.POSITIVE_INFINITY;
@@ -198,6 +205,10 @@ final class SpeedFinish {
                 }
             }
         }
+        if (quickRebound && fiveRecovery) {
+            if (best != null && best.skipCap) best.turnoutTick = best.contactTick(3);
+            return smoothOpenerRecovery(first, best);
+        }
         if (quickRebound && (best == null || best.skipCap)) {
             if (best != null) best.turnoutTick = best.contactTick(3);
             double bestCostAtLanding = best == null ? Double.POSITIVE_INFINITY : recoveryCost(best);
@@ -231,16 +242,37 @@ final class SpeedFinish {
         return best;
     }
 
-    double recoveryCost(Recovery stroke) {
-        double pitchRate = 0;
-        for (int i = 1; i < stroke.pitch.length; i++) {
-            pitchRate = Math.max(pitchRate, (stroke.pitch[i] - stroke.pitch[i-1]) / (stroke.ticks[i] - stroke.ticks[i-1]));
+    // Prefer a common sight through the first three supports. Only the last
+    // contact needs to dip, and it must leave time for the rebound.
+    private Recovery smoothOpenerRecovery(int first, Recovery current) {
+        double best = current == null ? Double.POSITIVE_INFINITY : openerCost(current);
+        for (int rise = 0; rise <= 3; rise++) {
+            Recovery option = supportsOnly(first, rise, true);
+            if (option == null || option.turnoutTick > touchdown) continue;
+            double cost = openerCost(option);
+            if (cost < best) {
+                current = option;
+                best = cost;
+            }
         }
+        return current;
+    }
+
+    double openerCost(Recovery stroke) {
+        double travel = 0;
+        for (int i = 1; i < stroke.pitch.length; i++)
+            travel += Math.abs(stroke.pitch[i] - stroke.pitch[i - 1]);
+        return recoveryCost(stroke) + .65 * travel
+                + .20 * Math.abs(stroke.pitch[0] - incomingPitch)
+                + .15 * (stroke.turnoutTick - stroke.ticks[0]);
+    }
+
+    double recoveryCost(Recovery stroke) {
         // A use consumed after touchdown costs a full grounded movement sample.
         // Reserve the final airborne tick for the beginning of the forward turn.
         return 16 * Math.max(0, stroke.turnoutTick - touchdown)
                 + 1.1 * Math.max(0, stroke.turnoutTick - touchdown + 1)
-                + .48 * pitchRate + .12 * Math.abs(stroke.pitch[0] - incomingPitch);
+                + .48 * stroke.peakDip() + .12 * Math.abs(stroke.pitch[0] - incomingPitch);
     }
 
     private double sightTravel(Recovery stroke) {

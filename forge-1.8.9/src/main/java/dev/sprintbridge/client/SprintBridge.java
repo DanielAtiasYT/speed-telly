@@ -67,7 +67,8 @@ public final class SprintBridge {
     private static long sprintStrafeTick = Long.MIN_VALUE;
     private static int sprintStrafeKey;
     private static OpeningLedge openingLedge, openingRunwayEnd, setupLedge;
-    private static final int FLAT_BLOCKS = 4;
+    private static int flatBlocks = 4;
+    private static boolean requestFive;
     private static boolean openingFlatChain;
     private static boolean waitForRelease;
     private static BridgeAim bridgeAim;
@@ -85,7 +86,7 @@ public final class SprintBridge {
     private static long tickSample, sample;
     private static final double FOUR_BLOCK_THRESHOLD = .500;
     private static boolean fourBlockSpeed, fourBlockQueued, fourBlockKeyDown, fourBlockFromTap;
-    private static boolean recoveringFromFour;
+    private static boolean recoveringFromFour, reboundingFromFive, fiveRecovery;
     private static SpeedFinish.Recovery recoveryStroke;
     private static long recoveryStart;
     private static double lastLandingEdge = Double.NaN;
@@ -181,6 +182,7 @@ public final class SprintBridge {
     }
 
     public static void tickLook() {
+        ServerJoinGuard.checkSession();
         ++clientTick;
         if (finishValid(Minecraft.getMinecraft())) FINISH.render(1);
         drainingTickInputs = true;
@@ -194,7 +196,7 @@ public final class SprintBridge {
         if (held() && flatJump && CYCLE.stage() == Stage.LANDING && runner.onGround && overlapsFlatEnd()) {
             // A last contact after the landing move can put the last block under the feet.
             // supportingBlockPos still identifies the previous block until the next move.
-            confirmedLaunch = flat.block(FLAT_BLOCKS);
+            confirmedLaunch = flat.block(flatBlocks);
             CYCLE.tick(true, getVelocity(runner).y, false, true, false);
             startSegment();
         }
@@ -779,7 +781,7 @@ public final class SprintBridge {
     }
 
     private static boolean activeWorld(Minecraft client) {
-        return activate != null && client.inGameHasFocus
+        return activate != null && ServerJoinGuard.allowed(client) && client.inGameHasFocus
                 && client.currentScreen == null && !client.isGamePaused()
                 && client.thePlayer != null && client.theWorld != null && client.thePlayer.isEntityAlive()
                 && client.getRenderViewEntity() == client.thePlayer && !client.thePlayer.isSpectator()
@@ -800,7 +802,7 @@ public final class SprintBridge {
         missThisSegment = false;
         missStart = -1;
         if (runner != null && lastOpenerResult == null) {
-            lastOpenerResult = placed.size() + "/4  " + (openingUseIssue == null ? "Run interrupted" : openingUseIssue);
+            lastOpenerResult = placed.size() + "/" + flatBlocks + "  " + (openingUseIssue == null ? "Run interrupted" : openingUseIssue);
         }
         pendingEntryStart = -1;
         tightRebound = false;
@@ -823,9 +825,11 @@ public final class SprintBridge {
         beforeUse = null;
         preview = null;
         opener = true;
+        requestFive = false;
+        flatBlocks = 4;
         chainedRow = null;
         classicAfterFlat = rebuildClassic = false;
-        fourBlockSpeed = fourBlockQueued = fourBlockKeyDown = fourBlockFromTap = recoveringFromFour = false;
+        fourBlockSpeed = fourBlockQueued = fourBlockKeyDown = fourBlockFromTap = recoveringFromFour = reboundingFromFive = fiveRecovery = false;
         recoveryStroke = null;
         lastLandingEdge = Double.NaN;
         segmentGroup = Group.SPEED;
@@ -890,6 +894,8 @@ public final class SprintBridge {
             // The main key is a hold buffer. Airborne presses acquire no input or camera
             // ownership. Read its current level again on the first grounded tick.
             if (!mainHeld || waitForRelease || !client.thePlayer.onGround) return;
+            requestFive = offsets.fiveFlat && fourBlockKeyDown;
+            if (requestFive) segmentGroup = Group.FIVE;
             lastOpenerResult = null;
             if (changeBlocks && !blockStacks.update(client.thePlayer.inventory, clientTick)) {
                 lastOpenerResult = "Select a full building block for the opener";
@@ -1013,6 +1019,8 @@ public final class SprintBridge {
                 abandonOpeningLedge("No placeable face at takeoff");
                 return;
             }
+            requestFive = (requestFive || offsets.fiveFlat && fourBlockKeyDown)
+                    && FlatBridge.canReachFive(runner, openingLedge);
             confirmedLaunch = openingLedge.ledge();
         }
         boolean measuredStep = footSampleTick == clientTick - 1;
@@ -1028,7 +1036,7 @@ public final class SprintBridge {
                 && support(runner).filter(SprintBridge::isLandingBlock).isPresent();
         if (flatJump && runner.onGround && previous == Stage.LANDING && overlapsFlatEnd()) {
             standingOnPlacement = true;
-            confirmedLaunch = flat.block(FLAT_BLOCKS);
+            confirmedLaunch = flat.block(flatBlocks);
         }
         boolean classicLanding = ordinarySpeed && !flatSpeed && previous == Stage.LANDING;
         if (classicLanding && runner.onGround && placed.size() == speedBlockCount()) {
@@ -1048,8 +1056,8 @@ public final class SprintBridge {
         // block three one tick before its outer face comes into view for click four.
         if (!standingOnPlacement && flatJump && flat != null && runner.onGround
                 && (previous == Stage.PLACING || previous == Stage.LANDING)
-                && support(runner).filter(flat.block(FLAT_BLOCKS - 1)::equals).isPresent()) {
-            if (placed.size() == FLAT_BLOCKS - 1) aimNextBlock();
+                && support(runner).filter(flat.block(flatBlocks - 1)::equals).isPresent()) {
+            if (placed.size() == flatBlocks - 1) aimNextBlock();
             return;
         }
         // A slightly slower sweep may put the feet on block two just before the
@@ -1102,7 +1110,7 @@ public final class SprintBridge {
 
     private static boolean isLandingBlock(BlockPos pos) {
         if (!placed.contains(pos)) return false;
-        if (flatJump) return placed.size() == FLAT_BLOCKS && flat.block(FLAT_BLOCKS).equals(pos);
+        if (flatJump) return placed.size() == flatBlocks && flat.block(flatBlocks).equals(pos);
         if (flatSpeed) return placed.size() == 5 && bridgeAim.flatSpeedFace(4).destination().equals(pos);
         if (fourBlockSpeed && placed.size() == 6) return bridgeAim.fourBlockExtension().destination().equals(pos);
         if (shapedSpeed) return placed.size() >= 4 && bridgeAim.speedFace(3).destination().equals(pos);
@@ -1112,8 +1120,11 @@ public final class SprintBridge {
     private static boolean trimFlatLanding() {
         if (flatTrimTick != clientTick) {
             flatTrimTick = clientTick;
-            int remaining = FlatBridge.ticksToFloor(runner, flat.block(FLAT_BLOCKS).getY() + 1);
-            flatTrim = flat.wouldOvershoot(runner, remaining, flatLandingTarget() + flatTargetCorrection, carryingFlatMomentum());
+            int remaining = FlatBridge.ticksToFloor(runner, flat.block(flatBlocks).getY() + 1);
+            // Once the five-hit stroke is confirmed, a high approach is safe on
+            // its extra support. Continue to use the fourth edge for eligibility.
+            flatTrim = flat.wouldOvershoot(runner, remaining, flatLandingTarget() + flatTargetCorrection,
+                    carryingFlatMomentum(), flatBlocks);
         }
         return flatTrim;
     }
@@ -1127,8 +1138,8 @@ public final class SprintBridge {
     }
 
     private static boolean overlapsFlatEnd() {
-        if (flat == null || placed.size() != FLAT_BLOCKS) return false;
-        BlockPos end = flat.block(FLAT_BLOCKS);
+        if (flat == null || placed.size() != flatBlocks) return false;
+        BlockPos end = flat.block(flatBlocks);
         if (!placed.contains(end)) return false;
         Box feet = getBoundingBox(runner).offset(0, -.01, 0);
         if (feet.intersects(new Box(end))) return true;
@@ -1184,18 +1195,23 @@ public final class SprintBridge {
                 : Double.NaN;
         double recoveryTarget = offsets.hasLandingTarget(Group.BUILDUP)
                 ? offsets.level(Group.BUILDUP, EDGE_TRAVEL) / 1000.0 : .27;
-        // A flat moves the row but does not restore the momentum spent on block six.
-        // Keep the recovery lane through any number of flats until a measured rebound is ready.
-        recoveringFromFour = fourBlockSpeed && placed.size() == 6
+        // Both long moves spend an extra block of runway. Keep recovery
+        // active until the landing, measured against the new edge, catches up.
+        reboundingFromFive = previousWasFlat && flatBlocks == 5 && placed.size() == 5;
+        recoveringFromFour = reboundingFromFive
+                || fourBlockSpeed && placed.size() == 6
                 || recoveringFromFour && lastLandingEdge < Math.min(FOUR_BLOCK_THRESHOLD, recoveryTarget);
+        // Only the unbroken series of speeds following the five-block opener
+        // needs the deeper, low-variance recovery. A flat or a new 4B ends it.
         recoveryStroke = null;
         fourBlockSpeed = !flatJump && lastLandingEdge >= FOUR_BLOCK_THRESHOLD && (fourBlockQueued || fourBlockKeyDown);
+        fiveRecovery = !flatJump && !fourBlockSpeed && recoveringFromFour && (reboundingFromFive || fiveRecovery);
         fourBlockFromTap = fourBlockSpeed && fourBlockQueued;
         if (fourBlockSpeed) fourBlockQueued = false;
         // Resolve the whole jump before choosing its aim or movement. V can be
         // released midair without changing the current stroke or the saved style.
         Group previousGroup = segmentGroup;
-        if (flatJump) segmentGroup = Group.FLAT;
+        if (flatJump) segmentGroup = opener && requestFive ? Group.FIVE : Group.FLAT;
         else if (fourBlockSpeed) segmentGroup = Group.FOUR;
         else if (recoveringFromFour || fourBlockKeyDown || fourBlockQueued) segmentGroup = Group.BUILDUP;
         else segmentGroup = Group.SPEED;
@@ -1203,17 +1219,19 @@ public final class SprintBridge {
         openingFlatChain = flatJump && (opener || openingFlatChain);
         consecutiveFlat = previousWasFlat && flatJump && !opener;
         // For input prediction only. Placement still raycasts its actual attachment.
-        chainedRow = consecutiveFlat && flat != null && bridgeAim != null && takeoff.equals(flat.block(FLAT_BLOCKS))
+        chainedRow = consecutiveFlat && flat != null && bridgeAim != null && takeoff.equals(flat.block(flatBlocks))
                 ? new FlatBridge(new BridgeAim(takeoff, bridgeAim.outward(), bridgeAim.back())) : null;
-        if (consecutiveFlat && flat != null && bridgeAim != null && offsets.hasLandingTarget(segmentGroup) && placed.size() == FLAT_BLOCKS) {
+        if (consecutiveFlat && flat != null && bridgeAim != null && offsets.hasLandingTarget(segmentGroup) && placed.size() == flatBlocks) {
             BridgeAim previous = bridgeAim;
-            double lastLanding = getEntityPos(runner).subtract(Vec3d.ofCenter(flat.block(FLAT_BLOCKS)))
+            double lastLanding = getEntityPos(runner).subtract(Vec3d.ofCenter(flat.block(flatBlocks)))
                     .dotProduct(unit(previous.outward())) - .5;
             double difference = flatLandingTarget() - lastLanding;
             flatTargetCorrection = Math.max(-.014, Math.min(.014, flatTargetCorrection + .35 * difference));
         } else {
             flatTargetCorrection = 0;
         }
+        // Finish reading the previous row before resetting its length.
+        flatBlocks = 4;
         missThisSegment = queuedMissPlayer == runner;
         queuedMissPlayer = null;
         if (missThisSegment) {
@@ -1366,8 +1384,8 @@ public final class SprintBridge {
         else if (previousWasFlat) recoveringAfterFlat = true;
         else if (placed.size() == 5 && placed.contains(takeoff)) recoveringAfterFlat = false;
         if (flatJump) {
-            for (int i = 1; i < FLAT_BLOCKS - 1; i++)
-                faceHeights[i] = Legacy.lerp(i / (float)(FLAT_BLOCKS - 1), faceHeights[0], faceHeights[FLAT_BLOCKS - 1]);
+            for (int i = 1; i < flatBlocks - 1; i++)
+                faceHeights[i] = Legacy.lerp(i / (float)(flatBlocks - 1), faceHeights[0], faceHeights[flatBlocks - 1]);
         }
         flatSpeed = false;
         secondSpeedAfterFlat = ordinarySpeed && classicAfterFlat;
@@ -1398,7 +1416,7 @@ public final class SprintBridge {
         if (facingBack && (!opening || openingLowered)) return;
         int until;
         if (flatJump) {
-            int first = earlyFlatContacts || openingLedge != null && OpeningLedge.partial(world, runner, takeoff) ? 5 : 4;
+            int first = segmentGroup == Group.FIVE || earlyFlatContacts || openingLedge != null && OpeningLedge.partial(world, runner, takeoff) ? 5 : 4;
             until = FlatBridge.ticksToFloor(runner, takeoff.getY() + 1) - first;
         } else {
             double vy = getVelocity(runner).y;
@@ -1417,7 +1435,7 @@ public final class SprintBridge {
         }
         long start;
         if (opening) {
-            dropAt = sample + Math.max(duration, window - STEP / 2);
+            dropAt = sample + Math.max(duration, window - (segmentGroup == Group.FIVE ? 0 : STEP / 2));
             start = Math.max(sample, dropAt - requestedHold - duration);
             boolean partial = OpeningLedge.partial(world, runner, takeoff);
             if (!partial) {
@@ -1523,7 +1541,19 @@ public final class SprintBridge {
         clicks.start(move + Math.round(STEP * offset(FLAT_CLICK)), 1);
         float destination = openingHeading(placementYaw + sideBias);
         float end = near(runner.rotationYaw, destination);
-        flatLine = FlatStrokePlanner.plan(runner, bridgeAim, sample, move, end, rowBow, 0, clicks, false, FLAT_BLOCKS, false);
+        if (segmentGroup == Group.FIVE) {
+            if (world.isAirBlock(flat.block(5)) && (runner.capabilities.isCreativeMode || runner.getHeldItem() != null && runner.getHeldItem().stackSize >= 5)) {
+                flatLine = FlatStrokePlanner.plan(runner, bridgeAim, sample, move, end, rowBow, 0, clicks, false, 5, false);
+                if (flatLine != null) flatBlocks = 5;
+            }
+            if (flatLine == null) {
+                segmentGroup = Group.FLAT;
+                if (FlatBridge.ticksToFloor(runner, takeoff.getY()+1) > 5) return;
+                clicks.start(move + Math.round(STEP * offset(FLAT_CLICK)), 1);
+            }
+        }
+        if (flatLine == null)
+            flatLine = FlatStrokePlanner.plan(runner, bridgeAim, sample, move, end, rowBow, 0, clicks, false, 4, false);
         joinFlatStroke();
     }
 
@@ -1602,7 +1632,7 @@ public final class SprintBridge {
                 flatWasHeld = true;
             }
         }
-        if (openingLedge != null && placed.size() == FLAT_BLOCKS) {
+        if (openingLedge != null && placed.size() == flatBlocks) {
             // A flat row has a fixed axis. Carry that axis into the speed chain so
             // a small error in the original view does not compound on each jump.
             forwardYaw = near(forwardYaw, openingLedge.outward().getHorizontalIndex() * 90f);
@@ -1621,7 +1651,7 @@ public final class SprintBridge {
         boolean pendingFour = fourBlockQueued || fourBlockKeyDown;
         boolean nextCentered = planClassicHeading && (centeredSelected || pendingFour || fourBlockSpeed || recoveringFromFour);
         boolean offsetLane = !nextCentered && (!offsets.enabled || placementTurnAmount > 0 || flatJump) && planClassicHeading && missStart < 0
-                && (ordinarySpeed || flatJump && placed.size() == FLAT_BLOCKS);
+                && (ordinarySpeed || flatJump && placed.size() == flatBlocks);
         double laneTarget = 0;
         if (offsetLane && targetFace != null) {
             Vec3d toBlock = Vec3d.ofCenter(targetFace.anchor()).subtract(getEyePos(runner));
@@ -1771,6 +1801,14 @@ public final class SprintBridge {
                     if (straightExit > target) reboundAirDiagonal = reboundAirSide = false;
                 }
             }
+            // The extra support moves the edge a block ahead. Keep the sprint
+            // impulse down the lane while the feet are still inside the new block.
+            if (fiveRecovery && nextCentered && lastLandingEdge < .30 && classicSelected) {
+                double predictedSide = x + 4 * vx;
+                double steer = Math.toDegrees(Math.atan2(-predictedSide, 2.25));
+                end = forward + returnSign * (float)(Math.max(-9, Math.min(4, steer)) + tail);
+                reboundDiagonal = reboundAirDiagonal = reboundAirBack = reboundAirSide = false;
+            }
             impulseFraction = 1 - tail / Math.max(1, Math.abs(end - current));
         }
         boolean released = !activate.isKeyDown() && !flats.isKeyDown() && !queuedFlat;
@@ -1788,7 +1826,7 @@ public final class SprintBridge {
                 pitchArc.lift(sample, sample + duration + STEP, runner.rotationPitch, endPitch);
             }
         }
-        if (flatLine != null && (placed.size() == FLAT_BLOCKS || missStart >= 0)) {
+        if (flatLine != null && (placed.size() == flatBlocks || missStart >= 0)) {
             long start = sample;
             if (missStart < 0 && queueNextTickSelected() && drainingTickInputs && !beforePhysics) {
                 // This press is being delivered just before the new tick. Dating the
@@ -1844,7 +1882,7 @@ public final class SprintBridge {
             }
             if (ticks >= 5 && level && (legacyLanding || turnAngle() >= 22.5))
                 flatCoast = flat.wouldOvershoot(runner, ticks, flatLandingTarget() + flatTargetCorrection, carryingFlatMomentum());
-            if (ticks > 5) return false;
+            if (ticks > (segmentGroup == Group.FIVE ? 6 : 5)) return false;
             OpeningLedge.Angles aim = openingLedge.find(world, runner, eye, flatEntryYaw, true, faceHeights[0]);
             if (ticks >= 5 && aim == null) return false;
             if (aim == null) {
@@ -1931,7 +1969,7 @@ public final class SprintBridge {
             targetFace = bridgeAim.fourBlockExtension();
             return true;
         }
-        if (placed.size() >= (flatJump ? FLAT_BLOCKS : speedBlockCount())) return false;
+        if (placed.size() >= (flatJump ? flatBlocks : speedBlockCount())) return false;
         if (!flatJump && !flatSpeed) {
             // Plan the steady sight and its last downward contact before the first press.
             if (placed.isEmpty() && !Float.isFinite(classicPitch)) {
@@ -2031,13 +2069,11 @@ public final class SprintBridge {
                     speedYaw = preferredYaw;
                     plan = chooseClassicHeading(preferredYaw, false);
                 }
-                if (plan == null && ordinarySpeed) {
-                    for (int trial = 0; trial <= 26 && plan == null; trial++) {
-                        int degrees = ((trial + 1) / 2) * 3 * ((trial & 1) == 0 ? 1 : -1);
-                        speedYaw = preferredYaw + degrees;
-                        plan = recoveryClassic();
-                    }
-                }
+                // After the extra flat, try nearby headings that leave time for the
+                // sprint turn before accepting a stroke that costs a grounded tick.
+                if (plan == null && ordinarySpeed && reboundingFromFive)
+                    plan = findRecovery(preferredYaw, 4, true);
+                if (plan == null && ordinarySpeed) plan = findRecovery(preferredYaw, 26, false);
                 if (plan == null && ordinarySpeed) plan = supportOnlyClassic(preferredYaw);
                 if (plan == null) {
                     speedYaw = preferredYaw;
@@ -2234,7 +2270,18 @@ public final class SprintBridge {
         return original;
     }
 
-    private static ClassicPlan recoveryClassic() {
+    private static ClassicPlan findRecovery(float preferredYaw, int trials, boolean airborneOnly) {
+        for (int trial = 0; trial <= trials; trial++) {
+            int degrees = ((trial + 1) / 2) * 3 * ((trial & 1) == 0 ? 1 : -1);
+            speedYaw = preferredYaw + degrees;
+            ClassicPlan plan = recoveryClassic(airborneOnly);
+            if (plan != null) return plan;
+        }
+        speedYaw = preferredYaw;
+        return null;
+    }
+
+    private static ClassicPlan recoveryClassic(boolean airborneOnly) {
         ClassicPlan best = null;
         double lowestCost = Double.POSITIVE_INFINITY;
         for (int entry = FIRST_CONTACT_TICKS + 1; entry >= ENTRY_TICKS; entry--) {
@@ -2243,21 +2290,25 @@ public final class SprintBridge {
             // Use the airborne finish when the predicted stride also gains ground.
             // A short diagonal landing can otherwise drift farther back on every rebound.
             double nextEdge = model.landingAdvance() - BridgeAim.CLASSIC_FRONT_EDGE;
-            boolean quick = recoveringFromFour && model.hasLandingFooting()
-                    && nextEdge > Math.max(-.59, lastLandingEdge + .02);
-            SpeedFinish.Recovery stroke = model.recovery(entry, quick);
-            if (stroke == null) continue;
-            double peakDip = 0;
-            for (int i = 1; i < stroke.pitch.length; i++) {
-                peakDip = Math.max(peakDip, (stroke.pitch[i] - stroke.pitch[i - 1]) / (stroke.ticks[i] - stroke.ticks[i - 1]));
-            }
-            double cost = peakDip + .12 * Math.abs(stroke.pitch[0] - runner.rotationPitch)
-                    + .3 * (FIRST_CONTACT_TICKS + 1 - entry);
-            if (quick) {
+            // Immediately after 5BF a short, steady sight can cost a few hundredths
+            // on one step but keeps the airborne schedule. Require real support.
+            double minimumEdge = Math.max(-.59, lastLandingEdge + (fiveRecovery ? -.045 : .02));
+            boolean quick = recoveringFromFour && model.hasLandingFooting() && nextEdge > minimumEdge;
+            if (airborneOnly && !quick) continue;
+            SpeedFinish.Recovery stroke = model.recovery(entry, quick, fiveRecovery);
+            if (stroke == null || (airborneOnly && stroke.turnoutTick > model.ticksToLanding())) continue;
+            double cost;
+            if (quick && fiveRecovery) {
+                cost = model.openerCost(stroke) + .35 * Math.abs(entry - FIRST_CONTACT_TICKS)
+                        - 12 * model.landingAdvance() - 16 * model.forwardSpeedAtLanding();
+            } else if (quick) {
                 cost = model.recoveryCost(stroke) + .85 * (FIRST_CONTACT_TICKS + 1 - entry)
                         - 2 * model.landingAdvance() - 8 * model.forwardSpeedAtLanding();
+            } else {
+                cost = stroke.peakDip() + .12 * Math.abs(stroke.pitch[0] - runner.rotationPitch)
+                        + .3 * (FIRST_CONTACT_TICKS + 1 - entry);
+                if (recoveringFromFour) cost += 14;
             }
-            if (recoveringFromFour && !quick) cost += 14;
             if (cost >= lowestCost) continue;
             lowestCost = cost;
             recoveryStroke = stroke;
@@ -2412,7 +2463,7 @@ public final class SprintBridge {
 
     private static int postFlatLeadIn(boolean waited) {
         // Put back about 15 ms of forward sight while keeping the first use on tick three.
-        return classicAfterFlat && !waited ? (int)Math.round(STEP * (.28 + .04 * firstFaceFraction + offset(POST_FLAT))) : 0;
+        return classicAfterFlat && !waited && !reboundingFromFive ? (int)Math.round(STEP * (.28 + .04 * firstFaceFraction + offset(POST_FLAT))) : 0;
     }
 
     private static Vec3d[] predictEntryInputs(int waitTicks) {
@@ -2546,9 +2597,9 @@ public final class SprintBridge {
     private static void logOpeningStop(Minecraft client, String reason) {
         ItemStack stack = client.thePlayer.getHeldItem();
         int count = runner == null ? 0 : placed.size();
-        if (count == FLAT_BLOCKS) reason = "Placed locally; missed rebound";
+        if (count == flatBlocks) reason = "Placed locally; missed rebound";
         else if (!(item(stack) instanceof ItemBlock)) reason = "No block selected in main hand";
-        lastOpenerResult = count + "/4  " + reason;
+        lastOpenerResult = count + "/" + flatBlocks + "  " + reason;
         org.apache.logging.log4j.LogManager.getLogger("SpeedTelly").info(
                 "Speed Telly opener stopped: {}; blocks={}, opener={}, placement={}, mainKey={}, keyBindUseItem={}, item={}, count={}",
                 reason, count, "current", "next-tick",
@@ -2636,7 +2687,7 @@ public final class SprintBridge {
         missExit = flatLine != null ? Math.max(missStart + STEP, flatLine.lastSample(queueNextTickSelected()))
                 : missStart + (flatJump ? 3L : 4L) * STEP;
         lastUseTick = clientTick;
-        if (openingLedge != null) lastOpenerResult = "0/4  Queued miss";
+        if (openingLedge != null) lastOpenerResult = "0/" + flatBlocks + "  Queued miss";
         if (!flatJump) { lastSpeed = "Queued miss"; lastSpeedBlocks = 0; }
     }
 
@@ -2829,7 +2880,7 @@ public final class SprintBridge {
             placed.add(candidate);
             if (openingLedge != null) {
                 openingUseIssue = null;
-                if (placed.size() == FLAT_BLOCKS) lastOpenerResult = "4/4  Placed on client";
+                if (placed.size() == flatBlocks) lastOpenerResult = flatBlocks + "/" + flatBlocks + "  Placed on client";
             }
             if (changeBlocks) blockStacks.placed(runner.inventory, clientTick, runner.capabilities.isCreativeMode);
             inputReady = false;
@@ -2888,7 +2939,7 @@ public final class SprintBridge {
                 lastSpeed = fourBlockSpeed ? "4B speed" : skippingCap() ? "Recovery" : flatSpeed ? "Two supports" : "Classic";
                 lastSpeedBlocks = placed.size();
             }
-            if (openingLedge != null && flatLine != null && flatLine.hasContactSchedule() && placed.size() < FLAT_BLOCKS) {
+            if (openingLedge != null && flatLine != null && flatLine.hasContactSchedule() && placed.size() < flatBlocks) {
                 targetFace = bridgeAim.flatFace(placed.size());
                 inputReady = true;
             } else if (flatJump && flatLine == null && placed.size() == 1) {
@@ -2929,7 +2980,7 @@ public final class SprintBridge {
     }
 
     private static boolean placementComplete() {
-        if (flatJump) return placed.size() == FLAT_BLOCKS;
+        if (flatJump) return placed.size() == flatBlocks;
         if (shapedSpeed || flatSpeed) return placed.size() == speedBlockCount();
         return !shapedSpeed && landingSupportBelow();
     }

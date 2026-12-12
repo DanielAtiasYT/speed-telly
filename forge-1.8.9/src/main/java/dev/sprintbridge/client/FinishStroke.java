@@ -9,6 +9,11 @@ final class FinishStroke {
     private int count = 1;
     private double incomingPitch;
     private boolean lowerLift;
+    private boolean smoothPitch;
+
+    void returnFromRoof() {
+        smoothPitch = count == 2 && Math.abs(pitch[1] - pitch[0]) >= 20;
+    }
 
     void continueLift(double rate) {
         lowerLift=true;
@@ -35,6 +40,13 @@ final class FinishStroke {
     void approachRoof(int tick,float endYaw,float endPitch) {
         if (count!=1 || tick<2 || pitch[0]<=endPitch || endPitch>=0) return;
         float prior=(float)Math.min(-.5,endPitch*(lowerLift && incomingPitch==0 ? .20 : .47));
+        // A steep lift has only a few frames between the floor and the
+        // ceiling. Leave more of the climb for the last interval so the
+        // camera does not nearly stop at the pre-contact sample.
+        if (!lowerLift && pitch[0] - prior >= 10 * (tick - 1)) {
+            smoothPitch = true;
+            prior = (float)Math.min(-.5, endPitch * .30);
+        }
         prior=Math.max(endPitch,Math.min(prior,pitch[0]));
         double u=(pitch[0]-prior)/(pitch[0]-endPitch);
         float delta=endYaw-yaw[0];
@@ -62,10 +74,10 @@ final class FinishStroke {
         return left*right<=0 ? 0 : 2*left*right/(left+right);
     }
 
-    // On a low landing without a step there is no spare interval before
-    // the roof. Spread the lift over the whole interval with short, smooth
-    // acceleration ramps. Their integrals preserve the next contact slope.
-    private float directLift(double u) {
+    // Spread a steep pitch change over the whole interval. Integrating
+    // the acceleration ramps preserves the next contact slope in either
+    // direction, including a return to level with zero exit velocity.
+    private float rampedPitch(double u) {
         double rise=.16, fall=.30;
         double out=slope(pitch,1)*time[1];
         double cruise=(pitch[1]-pitch[0]-.5*fall*out)/(1-.5*(rise+fall));
@@ -83,7 +95,7 @@ final class FinishStroke {
     // A monotone cubic keeps velocity continuous through intermediate clicks
     // without pushing the ray beyond the next contact.
     private float sample(float[] value,int i,double u) {
-        if (lowerLift && incomingPitch==0 && i==0 && value==pitch) return directLift(u);
+        if (lowerLift && incomingPitch==0 && i==0 && value==pitch) return rampedPitch(u);
         double h=time[i+1]-time[i];
         double s=u*u*(3-2*u);
         double offset=u*(1-u)*h*((1-u)*slope(value,i)-u*slope(value,i+1));
@@ -105,6 +117,7 @@ final class FinishStroke {
         while(i+2<count && time[i+1]<tick) ++i;
         double duration=time[i+1]-time[i];
         double u=Math.max(0,Math.min(1,(tick-time[i])/duration));
+        double linear = u;
         // A long approach should not spend several ticks winding up.
         // Interior placements share a tangent and never restart the ease.
         double width=Math.min(.38,1.25/duration);
@@ -121,6 +134,15 @@ final class FinishStroke {
             double scale=Math.min(1,Math.abs(pitch[1]-pitch[0])/28.0);
             arc=4*travel*(1-travel)*bend*scale;
         }
-        view.look((float)(sample(yaw,i,t)+arc),sample(pitch,i,t));
+        float vertical;
+        if (smoothPitch && i == 0) {
+            // The ramps already ease both ends. Applying easeEdge as well
+            // would compress the turn into the middle of the interval.
+            double window = 16 * linear * linear * (1 - linear) * (1 - linear);
+            vertical = rampedPitch(linear + (easing - .55) * .12 * window);
+        } else {
+            vertical = sample(pitch,i,t);
+        }
+        view.look((float)(sample(yaw,i,t)+arc),vertical);
     }
 }

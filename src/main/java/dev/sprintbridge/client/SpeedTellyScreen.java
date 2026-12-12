@@ -140,7 +140,7 @@ public final class SpeedTellyScreen extends Screen {
         if (CreditArtwork.available()) CreditArtwork.drawHeading(context, width, top + 9);
         else context.drawCenteredTextWithShadow(textRenderer, Text.literal("By DanielAtias").styled(s -> s.withFont(HEADING)), width / 2, top + 11, 0xffffffff);
         int statusY = top + 28;
-        for (var line : textRenderer.wrapLines(lettering("Last 4BF: " + SprintBridge.lastOpener()), panelWidth - 20)) {
+        for (var line : textRenderer.wrapLines(lettering("Last opener: " + SprintBridge.lastOpener()), panelWidth - 20)) {
             context.drawText(textRenderer, line, (width - textRenderer.getWidth(line)) / 2, statusY, 0xffdddddd, false);
             statusY += textRenderer.fontHeight;
         }
