@@ -1,4 +1,4 @@
-# Speed Telly Mod 1.7.13 for Forge 1.8.9
+# Speed Telly Mod 1.7.14 for Forge 1.8.9
 
 Hold **B** to start with a four-block flat and chain Classic speed tellies. Open the mod menu with **Right Shift**. You can rebind the controls in Minecraft under **Options → Controls**.
 
