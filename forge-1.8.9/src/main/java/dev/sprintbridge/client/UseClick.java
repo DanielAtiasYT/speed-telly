@@ -2,14 +2,15 @@ package dev.sprintbridge.client;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Locale;
 import com.sun.jna.platform.win32.User32;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
-import org.lwjgl.LWJGLUtil;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.Display;
 
 final class UseClick {
+    private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
     private static String blocker;
     private static boolean pressed;
     private static long releaseAt;
@@ -34,7 +35,7 @@ final class UseClick {
             blocker="Mouse binding unavailable or physically held";
             return false;
         }
-        boolean windows=LWJGLUtil.getPlatform()==LWJGLUtil.PLATFORM_WINDOWS && button==1;
+        boolean windows = WINDOWS && button == 1 && WindowButton.available();
         if (windows && WindowButton.physicallyDown()) { blocker="Physical right mouse button held"; return false; }
         // Fabric starts the 12 ms pulse before the window delivers the button event.
         releaseAt=System.nanoTime()+12000000L;
@@ -69,23 +70,32 @@ final class UseClick {
     private static final class WindowButton {
         private static final Object display;
         private static final Method hwnd, message;
+        private static final boolean available;
         static {
             Object d=null;
             Method h=null,m=null;
+            boolean ok=false;
             try {
                 Field impl=Display.class.getDeclaredField("display_impl");
                 impl.setAccessible(true);
                 d=impl.get(null);
-                h=d.getClass().getDeclaredMethod("getHwnd");
-                m=d.getClass().getDeclaredMethod("sendMessage",long.class,long.class,long.class,long.class);
-                h.setAccessible(true);
-                m.setAccessible(true);
-            } catch (ReflectiveOperationException | SecurityException ex) { h=null; m=null; }
-            display=d; hwnd=h; message=m;
+                if (d!=null) {
+                    h=d.getClass().getDeclaredMethod("getHwnd");
+                    m=d.getClass().getDeclaredMethod("sendMessage",long.class,long.class,long.class,long.class);
+                    h.setAccessible(true);
+                    m.setAccessible(true);
+                    User32.INSTANCE.GetAsyncKeyState(2);
+                    ok=true;
+                }
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+                d=null; h=null; m=null; ok=false;
+            }
+            display=d; hwnd=h; message=m; available=ok;
         }
-        static boolean physicallyDown() { return User32.INSTANCE.GetAsyncKeyState(2)<0; }
+        static boolean available() { return available; }
+        static boolean physicallyDown() { return available && User32.INSTANCE.GetAsyncKeyState(2)<0; }
         static boolean send(boolean down) {
-            if (hwnd==null || message==null || !Display.isCreated()) return false;
+            if (!available || !Display.isCreated()) return false;
             try {
                 long handle=(Long)hwnd.invoke(display);
                 if (handle==0) return false;
